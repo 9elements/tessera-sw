@@ -17,7 +17,8 @@ requests into the staging branch.
 2. resets that checkout, applies the three fixture patches (below) and builds
    the tool from clean — its makefile has no header dependencies, so an
    incremental build after a header change is silently stale, and wraps an
-   RSA-2048 key for the token (`rsa_blob.c`) for the RSA fixture,
+   RSA-2048 key for the token (the module's import tool,
+   `tools/tsra_pkcs11_import.c`) for the RSA fixture,
 3. runs it against the module with `-s 0 -u <pin> -X` and
    `--gtest_filter=<every name in include-list.txt>`,
 4. fails unless **every listed test passed, ran, and actually asserted
@@ -111,9 +112,10 @@ pkcs11test's `KeyPair` helper generates an RSA-1024 pair with
 `C_UnwrapKey`, which also leaves the public key. The patch makes the helper
 unwrap an RSA-2048 key with `CKM_RSA_AES_KEY_WRAP` from the blob
 `TSRA_PKCS11TEST_RSA_BLOB` names, and find the public key by a `CKA_ID` of the
-pair's own. `run.sh` writes that blob before the runs with `rsa_blob.c`: a
-fresh RSA-2048 key as PKCS#8, wrapped for the partition's unwrapping key,
-which it reads through the module. That key is the same in every process
+pair's own. `run.sh` writes that blob before the runs with the module's
+import tool (`tools/tsra_pkcs11_import.c --blob`): a fresh RSA-2048 key as
+PKCS#8, wrapped for the partition's unwrapping key, which it reads through
+the module. That key is the same in every process
 until the device is provisioned afresh, so one blob serves both runs. The
 signature tests then run unchanged on a token key. pkcs11test's vendored
 headers predate `CKM_RSA_AES_KEY_WRAP`, so the patch spells its value and

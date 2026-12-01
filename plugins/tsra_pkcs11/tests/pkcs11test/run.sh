@@ -4,10 +4,10 @@
 #
 # Conformance gate: builds Google pkcs11test at a pinned revision (with the
 # login-profile, AES and RSA fixture patches), wraps the RSA key the RSA
-# fixture unwraps (rsa_blob.c), runs the tool against the given module and
-# requires every test named in include-list.txt to pass and to have actually
-# run, once on the memory object store and once on a file store seeded with
-# objects (seed_store.c). See README.md alongside.
+# fixture unwraps (with the module's import tool), runs the tool against the
+# given module and requires every test named in include-list.txt to pass and
+# to have actually run, once on the memory object store and once on a file
+# store seeded with objects (seed_store.c). See README.md alongside.
 #
 #   run.sh <module.so> [work-dir]
 #
@@ -16,6 +16,8 @@
 # Environment overrides:
 #   PKCS11TEST_REPO / PKCS11TEST_REV   clone source and pinned commit
 #   TSRA_PKCS11_TEST_PIN             user PIN (default: simulator 1234)
+#   TSRA_PKCS11_IMPORT               the import tool (default: the one the
+#                                    CMake build puts next to the module)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +42,8 @@ fail()
 
 [ -f "$MOD" ] || fail "module not found: $MOD"
 MOD="$(cd "$(dirname "$MOD")" && pwd)/$(basename "$MOD")"
+IMPORT="${TSRA_PKCS11_IMPORT:-$(dirname "$MOD")/tsra_pkcs11_import}"
+[ -x "$IMPORT" ] || fail "no import tool at $IMPORT (cargo build -p tsra_pkcs11 builds it)"
 
 # --- 1. The include-list, before anything expensive --------------------------
 # Tolerate trailing whitespace, CRLF and repeated names so a list-hygiene slip
@@ -78,12 +82,16 @@ make -C "$SRC" -s -j"$(nproc 2>/dev/null || echo 2)" > "$WORK/build.log" 2>&1 ||
     { tail -n 30 "$WORK/build.log"; fail "build failed (see $WORK/build.log)"; }
 
 # --- 4. The RSA key the KeyPair fixture unwraps ------------------------------
-# One blob serves both runs: the partition's unwrapping key outlives processes.
-gcc -Wall -Wextra -Werror -I"$PLUGIN/include/pkcs11-v3.1" -I"$PLUGIN/src" \
-    "$HERE/rsa_blob.c" -o "$WORK/rsa_blob" -ldl -lcrypto || fail "cannot build the RSA key wrapper"
+# A fresh key, wrapped by the module's import tool for the token's unwrapping
+# key. One blob serves both runs: the partition's unwrapping key outlives
+# processes.
 BLOB="$(cd "$WORK" && pwd)/rsa-blob.bin" # absolute: the gate runs from inside the clone
-TSRA_PKCS11_PERSIST=0 "$WORK/rsa_blob" "$MOD" "$PIN" "$BLOB" ||
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/rsa-key.pem" 2> /dev/null ||
+    fail "cannot generate the RSA key"
+printf '%s\n' "$PIN" | TSRA_PKCS11_PERSIST=0 "$IMPORT" --module "$MOD" \
+    --key "$WORK/rsa-key.pem" --blob "$BLOB" ||
     fail "cannot wrap the RSA key for the token's unwrapping key"
+rm -f "$WORK/rsa-key.pem"
 
 # --- 5. Run exactly the include-list, twice ---------------------------------
 FILTER="$(IFS=:; echo "${NAMES[*]}")"
