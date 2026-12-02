@@ -96,7 +96,7 @@ case "$CHECK" in
             sleep 0.1
         done
         before="$(grep -c 'C_SignInit' "$WORK/spy.log" || true)"
-        echo "served by the token" | gnutls-cli --x509cafile "$WORK/cert.pem" -p "$port" localhost \
+        echo "served by the token" | timeout 30 gnutls-cli --x509cafile "$WORK/cert.pem" -p "$port" localhost \
             --priority 'NORMAL:-VERS-ALL:+VERS-TLS1.3' > "$WORK/client" 2>&1 || true
         after="$(grep -c 'C_SignInit' "$WORK/spy.log" || true)"
         grep -E 'Description|Handshake was completed|served by the token' "$WORK/client" || true

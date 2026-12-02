@@ -63,14 +63,14 @@ done
 echo "== its test programs =="
 meson setup "$WORK/build" "$SRC" > "$WORK/meson.log" 2>&1 ||
     { tail -n 30 "$WORK/meson.log"; fail "meson setup failed (see $WORK/meson.log)"; }
-mapfile -t PROGRAMS < <(sed -n "/^test_programs = {/,/^}/s/^  '\([a-z_-]*\)'.*/\1/p" \
+mapfile -t PROGRAMS < <(sed -n "/^test_programs = {/,/^}/s/^  '\([a-z0-9_-]*\)'.*/\1/p" \
     "$SRC/tests/meson.build")
 [ "${#PROGRAMS[@]}" -gt 0 ] || fail "no test programs in $SRC/tests/meson.build"
 meson compile -C "$WORK/build" "${PROGRAMS[@]}" >> "$WORK/meson.log" 2>&1 ||
     { tail -n 30 "$WORK/meson.log"; fail "meson compile failed (see $WORK/meson.log)"; }
 
 # Every test of the suite is listed or has its reason in offlist.md.
-mapfile -t SUITE < <(sed -n "/^tests = {/,/^}/s/^  '\([a-z_]*\)'.*/\1/p" "$SRC/tests/meson.build")
+mapfile -t SUITE < <(sed -n "/^tests = {/,/^}/s/^  '\([a-z0-9_]*\)'.*/\1/p" "$SRC/tests/meson.build")
 [ "${#SUITE[@]}" -gt 0 ] || fail "no tests in $SRC/tests/meson.build"
 mapfile -t LISTED < <(sed -e 's/\r$//' -e 's/[[:space:]]*$//' "$HERE/include-list.txt" |
     grep -v -E '^[[:space:]]*(#|$)')
@@ -104,13 +104,15 @@ failed=0
 for entry in "${LISTED[@]}"; do
     start="$(date +%s)"
     status=0
-    TEST_PATH="$SRC/tests" TESTBLDDIR="$WORK/build/tests" \
+    # The suite's longest deadline (its TLS test's); timeout also ends the
+    # servers a test starts, as they share its process group.
+    TEST_PATH="$SRC/tests" TESTBLDDIR="$WORK/build/tests" timeout -k 5 60 \
         "$SRC/tests/test-wrapper" "$entry.t" > "$WORK/$entry.log" 2>&1 || status=$?
     seconds=$(($(date +%s) - start))
     if [ "$status" -eq 0 ]; then
         echo "  PASS $entry (${seconds}s)"
     else
-        # 77 is the suite's skip: a listed test must run.
+        # 77 is the suite's skip: a listed test must run. 124 is the deadline.
         echo "  FAIL $entry (exit $status, ${seconds}s)"
         sed 's/^/    /' "$WORK/$entry.log"
         failed=$((failed + 1))
