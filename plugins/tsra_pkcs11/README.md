@@ -378,6 +378,11 @@ the spec requires). Implemented so far:
   not trust, who can measure its response times, is exposed until the SDK
   decodes in constant time. A caller that may decrypt gains nothing from it.
   An HSM usually removes the padding inside the device, in constant time.
+- **OAEP encryption with a label leaks the label.** The SDK copies a
+  non-empty label for OpenSSL and never frees the copy, so every encryption
+  with a label, a size query included, loses the label's length in memory
+  until the SDK frees it. Encryption without a label loses nothing. The
+  functional tests under ASan suppress this one leak (`tests/lsan.supp`).
 - **PSS and OAEP run MGF1 of their own hash.** The SDK takes PSS's MGF as
   given and then uses MGF1 with the signature hash, and runs OAEP only with
   MGF1 of the OAEP hash, SHA-2 only. So a PSS `mgf` other than MGF1 of

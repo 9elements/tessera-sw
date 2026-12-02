@@ -227,8 +227,11 @@ jobs:
         if: ${{ !cancelled() && steps.asan-module.outcome == 'success' }}
         run: plugins/tsra_pkcs11/tests/start_sock_server.sh "$RUNNER_TEMP/target"
 
+      # lsan.supp lists the SDK's leaks that the module cannot avoid.
       - name: Functional tests under ASan
         if: ${{ !cancelled() && steps.asan-server.outcome == 'success' }}
+        env:
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/plugins/tsra_pkcs11/tests/lsan.supp
         run: |
           set -euo pipefail
           cmake -S plugins/tsra_pkcs11/integration-tests/cpp \
