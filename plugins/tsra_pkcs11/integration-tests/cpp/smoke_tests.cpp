@@ -10,6 +10,7 @@
 /// already throws before any of these.
 
 #include <gtest/gtest.h>
+#include <iterator>
 #include <vector>
 
 #include "tsra_pkcs11_ec_template.h"
@@ -307,12 +308,15 @@ TEST_F(smoke_login, every_advertised_mechanism_has_an_init_path)
             {
             case CKM_ECDH1_DERIVE:
                 mech = { m, &ecdh, sizeof(ecdh) };
-                EXPECT_CKR_OK(p11()->C_DeriveKey(s_, &mech, dh_priv, to_secret, 2, &secret));
+                EXPECT_CKR_OK(
+                    p11()->C_DeriveKey(s_, &mech, dh_priv, to_secret, std::size(to_secret), &secret)
+                );
                 break;
             case CKM_HKDF_DERIVE:
                 ASSERT_NE(0u, secret) << "the table lists CKM_ECDH1_DERIVE first";
                 mech = { m, &hkdf, sizeof(hkdf) };
-                EXPECT_CKR_OK(p11()->C_DeriveKey(s_, &mech, secret, to_aes, 3, &key));
+                EXPECT_CKR_OK(p11()->C_DeriveKey(s_, &mech, secret, to_aes, std::size(to_aes), &key)
+                );
                 break;
             default:
                 ADD_FAILURE() << "no base key for this derive mechanism";
