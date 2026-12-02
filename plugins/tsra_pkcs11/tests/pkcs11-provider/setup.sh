@@ -30,8 +30,10 @@
 # testvars (for -tsra.decrypt.t) names oaepKey as the test RSA key instead.
 # The module takes its settings from the environment; it must keep token
 # objects in files (TSRA_PKCS11_PERSIST=1), so they outlive this process.
-# TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234.
+# TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234; the suite types it
+# into a Tcl expect script, so it holds no ", $, [ or \.
 set -euo pipefail
+umask 077 # the PIN lands in files here
 
 MOD="${1:?usage: $0 <module.so> <import-tool> <provider.so> <tests-src-dir> <tests-build-dir>}"
 IMPORT="${2:?usage: $0 <module.so> <import-tool> <provider.so> <tests-src-dir> <tests-build-dir>}"
@@ -41,15 +43,22 @@ BLDDIR="${5:?usage: $0 <module.so> <import-tool> <provider.so> <tests-src-dir> <
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 [ "${TSRA_PKCS11_PERSIST:-}" = 1 ] || { echo "setup: TSRA_PKCS11_PERSIST must be 1" >&2; exit 1; }
 
+# pct <text>: every byte percent-encoded, so a URI carries it unchanged.
+pct()
+{
+    printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'
+}
+PINURI="$(pct "$PIN")"
+
 DIR="$BLDDIR/tsra"
 rm -rf "$DIR" "$BLDDIR/tsra.decrypt"
 mkdir -p "$DIR"
 TOKENLABEL="$(pkcs11-tool --module "$MOD" -L | sed -n 's/^ *token label *: *//p')"
 TOKENLABEL="${TOKENLABEL%%$'\n'*}" # the first slot
 [ -n "$TOKENLABEL" ] || { echo "setup: the module shows no token" >&2; exit 1; }
-TOKENLABELURI="$(printf '%s' "$TOKENLABEL" | sed 's/ /%20/g')"
+TOKENLABELURI="$(pct "$TOKENLABEL")"
 
-echo "$PIN" > "$DIR/pinfile.txt"
+printf '%s\n' "$PIN" > "$DIR/pinfile.txt"
 head -c 2048 /dev/urandom > "$DIR/noisefile.bin"
 head -c 65536 /dev/urandom > "$DIR/64krandom.bin"
 # The suite's template, so the tests find the commented-out options they edit.
@@ -121,54 +130,66 @@ p11 --delete-object --type pubkey --id 0005
 rsa_key oaepKey 0006 decrypt
 p11 --list-objects
 
+# var <name> <value>: an export line that gives <value> back unchanged when
+# the suite sources it.
+var()
+{
+    printf 'export %s=%q\n' "$1" "$2"
+}
+
 # uris <prefix> <suffix> <id>: the URI variables the tests read for one key,
 # named as the suite's own setup names them.
 uris()
 {
     local id="%${3:0:2}%${3:2:2}"
-    echo "export ${1}BASE${2}URIWITHPINVALUE=\"pkcs11:id=$id?pin-value=$PIN\""
-    echo "export ${1}BASE${2}URIWITHPINSOURCE=\"pkcs11:id=$id?pin-source=file:$DIR/pinfile.txt\""
-    echo "export ${1}BASE${2}URI=\"pkcs11:id=$id\""
-    echo "export ${1}PUB${2}URI=\"pkcs11:type=public;id=$id\""
-    echo "export ${1}PRI${2}URI=\"pkcs11:type=private;id=$id\""
+    var "${1}BASE${2}URIWITHPINVALUE" "pkcs11:id=$id?pin-value=$PINURI"
+    var "${1}BASE${2}URIWITHPINSOURCE" "pkcs11:id=$id?pin-source=file:$DIR/pinfile.txt"
+    var "${1}BASE${2}URI" "pkcs11:id=$id"
+    var "${1}PUB${2}URI" "pkcs11:type=public;id=$id"
+    var "${1}PRI${2}URI" "pkcs11:type=private;id=$id"
 }
 
 {
-    echo "export P11LIB=\"$MOD\""
-    echo "export TOKENTYPE=tsra"
-    echo "export TOKENLABEL=\"$TOKENLABEL\""
-    echo "export PKCS11_PROVIDER_MODULE=\"$MOD\""
-    echo "export PPDBGFILE=\"$DIR/p11prov-debug.log\""
-    echo "export PKCS11_PROVIDER_DEBUG=\"file:$DIR/p11prov-debug.log\""
-    echo "export OPENSSL_CONF=\"$DIR/openssl.cnf\""
-    echo "export TESTSSRCDIR=\"$SRCDIR\""
-    echo "export TESTBLDDIR=\"$BLDDIR\""
+    var P11LIB "$MOD"
+    var TOKENTYPE tsra
+    var TOKENLABEL "$TOKENLABEL"
+    var PKCS11_PROVIDER_MODULE "$MOD"
+    var PPDBGFILE "$DIR/p11prov-debug.log"
+    var PKCS11_PROVIDER_DEBUG "file:$DIR/p11prov-debug.log"
+    var OPENSSL_CONF "$DIR/openssl.cnf"
+    var TESTSSRCDIR "$SRCDIR"
+    var TESTBLDDIR "$BLDDIR"
     for flag in ED25519 ED448 X25519 X448 ML_DSA ML_KEM RSA_PKCS1_ENCRYPTION \
         RSA_KEYGEN_PUBLIC_EXPONENT TLSFUZZER ALLOWED_MECHANISMS SKEY SYMMETRIC; do
-        echo "export SUPPORT_$flag=0"
+        var "SUPPORT_$flag" 0
     done
-    echo "export TMPPDIR=\"$DIR\""
-    echo "export TOKDIR=\"$DIR\""
-    echo "export PINVALUE=\"$PIN\""
-    echo "export SEEDFILE=\"$DIR/noisefile.bin\""
-    echo "export RAND64FILE=\"$DIR/64krandom.bin\""
-    echo "export CACRT=\"$DIR/caCert.pem\""
+    var TMPPDIR "$DIR"
+    var TOKDIR "$DIR"
+    var PINVALUE "$PIN"
+    var SEEDFILE "$DIR/noisefile.bin"
+    var RAND64FILE "$DIR/64krandom.bin"
+    var CACRT "$DIR/caCert.pem"
     uris CA "" 0000
-    echo "export CACRTURI=\"pkcs11:type=cert;object=caCert\""
+    var CACRTURI "pkcs11:type=cert;object=caCert"
     uris "" "" 0001
-    echo "export CRTURI=\"pkcs11:type=cert;object=testCert\""
+    var CRTURI "pkcs11:type=cert;object=testCert"
     uris EC "" 0002
-    echo "export ECCRTURI=\"pkcs11:type=cert;object=ecCert\""
+    var ECCRTURI "pkcs11:type=cert;object=ecCert"
     uris ECPEER "" 0003
-    echo "export ECPEERCRTURI=\"pkcs11:type=cert;object=ecPeerCert\""
+    var ECPEERCRTURI "pkcs11:type=cert;object=ecPeerCert"
     uris "" 2 0004 | grep -v PUB2URI # its public key is gone
-    echo "export CRT2URI=\"pkcs11:type=cert;object=testCert2\""
+    var CRT2URI "pkcs11:type=cert;object=testCert2"
     uris EC 2 0005 | grep -v PUB2URI
-    echo "export ECCRT2URI=\"pkcs11:type=cert;object=ecCert2\""
+    var ECCRT2URI "pkcs11:type=cert;object=ecCert2"
 } > "$DIR/testvars"
 mkdir -p "$BLDDIR/tsra.decrypt"
 {
     cat "$DIR/testvars"
     uris "" "" 0006
 } > "$BLDDIR/tsra.decrypt/testvars"
+(
+    # shellcheck disable=SC1091 # written above
+    source "$DIR/testvars"
+    [ "$PINVALUE" = "$PIN" ]
+) || { echo "setup: testvars does not give the PIN back" >&2; exit 1; }
 echo "setup: wrote $DIR/testvars and $BLDDIR/tsra.decrypt/testvars"

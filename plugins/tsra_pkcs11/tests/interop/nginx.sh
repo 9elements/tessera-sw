@@ -150,7 +150,7 @@ check()
 {
     local before after
     before="$(grep -c 'Calling C_SignInit' "$WORK/provider.log" || true)"
-    curl -sS -v --tlsv1.3 --cacert "$WORK/$1.crt" --resolve "localhost:$2:127.0.0.1" \
+    curl -sS -v --max-time 30 --tlsv1.3 --cacert "$WORK/$1.crt" --resolve "localhost:$2:127.0.0.1" \
         "https://localhost:$2/" > "$WORK/$1.body" 2> "$WORK/$1.curl" || true
     after="$(grep -c 'Calling C_SignInit' "$WORK/provider.log" || true)"
     grep -E 'SSL connection using|subject:' "$WORK/$1.curl"
