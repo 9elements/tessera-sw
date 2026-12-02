@@ -154,8 +154,9 @@ typedef struct
  *                                 mechanism, or ECDH without a curve
  *   CKR_ATTRIBUTE_VALUE_INVALID   values over TEMPLATE_MAX_VALUE_BYTES, a
  *                                 value of the wrong shape, an empty or
- *                                 over-long CKA_ALLOWED_MECHANISMS, or a
- *                                 CKA_VALUE_LEN the key cannot have
+ *                                 over-long CKA_ALLOWED_MECHANISMS, a
+ *                                 CKA_VALUE_LEN the key cannot have, or
+ *                                 CKA_ALWAYS_AUTHENTICATE TRUE
  *   CKR_ATTRIBUTE_TYPE_INVALID    an attribute array
  *   CKR_ATTRIBUTE_READ_ONLY       an attribute only the token sets
  *   CKR_TEMPLATE_INCONSISTENT     a repeated type, a class other than

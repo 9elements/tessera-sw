@@ -120,7 +120,8 @@ void tsra_pkcs11_tmpl_append(
  *                                 a CKA_ALLOWED_MECHANISMS that is empty or
  *                                 longer than KEYGEN_MAX_ALLOWED_MECHS, or a
  *                                 CKA_VALUE_LEN the chosen family cannot be
- *                                 generated at
+ *                                 generated at, or CKA_ALWAYS_AUTHENTICATE=TRUE
+ *                                 (there is no context-specific login)
  *   CKR_ATTRIBUTE_TYPE_INVALID    an attribute array (tsra_pkcs11_attr_check)
  *   CKR_TEMPLATE_INCONSISTENT     a repeated attribute type, CKA_CLASS other
  *                                 than CKO_SECRET_KEY, CKA_KEY_TYPE other than
