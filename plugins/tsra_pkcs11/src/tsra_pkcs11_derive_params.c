@@ -525,6 +525,14 @@ static CK_RV secret_check(
         case CKA_PRIVATE:
             (void)tsra_pkcs11_tmpl_bool(a, &priv);
             break;
+        case CKA_ALWAYS_AUTHENTICATE:
+            /* Nothing would enforce it: there is no CKU_CONTEXT_SPECIFIC login. */
+            (void)tsra_pkcs11_tmpl_bool(a, &b);
+            if (b != CK_FALSE)
+            {
+                return CKR_ATTRIBUTE_VALUE_INVALID;
+            }
+            break;
         case CKA_ALLOWED_MECHANISMS:
             /* tsra_pkcs11_derive_base_check reads a stored list back into a
              * buffer of this size. */

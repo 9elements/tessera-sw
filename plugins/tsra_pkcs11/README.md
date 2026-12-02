@@ -200,8 +200,8 @@ the spec requires). Implemented so far:
   TRUE, the HKDF base key the ECDH secret: a key of another type or class
   (the EC public key among them) returns `CKR_KEY_TYPE_INCONSISTENT`, a key
   without `CKA_DERIVE` or one whose `CKA_ALLOWED_MECHANISMS` lacks the
-  mechanism `CKR_KEY_FUNCTION_NOT_PERMITTED`. The base key's policy, curve and masked
-  blob come from one read of its record. A derived key is sensitive,
+  mechanism `CKR_KEY_FUNCTION_NOT_PERMITTED`. The base key's policy, curve
+  and masked blob come from one read of its record. A derived key is sensitive,
   unextractable and not local, keeps the base key's `CKA_ALWAYS_SENSITIVE`
   and `CKA_NEVER_EXTRACTABLE`, is private unless a session key's template
   says otherwise, and records its one family in `CKA_ALLOWED_MECHANISMS`
@@ -237,14 +237,14 @@ the spec requires). Implemented so far:
   IV in `CK_GCM_PARAMS`, and neither the module nor the device checks that an
   IV is never reused with the same key. The message-based API, in which a
   token can generate the IVs, is not implemented.
-- **No plaintext key import.** Keys enter the token only by generation and by
-  unwrap; the device holds them only masked. `C_CreateObject` with
-  a secret, private or public key that carries key material (`CKA_VALUE`,
-  `CKA_PRIVATE_EXPONENT`, `CKA_PRIME_1`, `CKA_PRIME_2`, `CKA_EXPONENT_1`,
-  `CKA_EXPONENT_2`, `CKA_COEFFICIENT`) returns `CKR_TEMPLATE_INCONSISTENT`, and
-  a secret or private key without it `CKR_TEMPLATE_INCOMPLETE`. Tools that
-  import plaintext keys, such as OpenSC `pkcs11-tool --write-object --type
-  secrkey` or `privkey`, get this error.
+- **No plaintext key import.** Keys enter the token only by generation, by
+  unwrap and by derivation; the device holds them only masked.
+  `C_CreateObject` with a secret, private or public key that carries key
+  material (`CKA_VALUE`, `CKA_PRIVATE_EXPONENT`, `CKA_PRIME_1`, `CKA_PRIME_2`,
+  `CKA_EXPONENT_1`, `CKA_EXPONENT_2`, `CKA_COEFFICIENT`) returns
+  `CKR_TEMPLATE_INCONSISTENT`, and a secret or private key without it
+  `CKR_TEMPLATE_INCOMPLETE`. Tools that import plaintext keys, such as OpenSC
+  `pkcs11-tool --write-object --type secrkey` or `privkey`, get this error.
 - **An EC private key signs or derives, not both.** The device makes a
   signing key or a deriving key. A private-key template with both `CKA_SIGN`
   and `CKA_DERIVE` TRUE, or neither, returns `CKR_TEMPLATE_INCONSISTENT`, and
@@ -258,7 +258,8 @@ the spec requires). Implemented so far:
   for every usage flag of a derived generic secret or HMAC key.
 - **No per-operation login.** The token has no context-specific login
   (`CKU_CONTEXT_SPECIFIC`) that would enforce `CKA_ALWAYS_AUTHENTICATE`, so a
-  private-key template with it TRUE returns `CKR_ATTRIBUTE_VALUE_INVALID`.
+  private-key or secret-key template with it TRUE returns
+  `CKR_ATTRIBUTE_VALUE_INVALID`.
 - **Token private and secret keys are always private.** The file store
   authenticates only private records, and a key's limits (`CKA_SIGN`,
   `CKA_ENCRYPT`, `CKA_ALLOWED_MECHANISMS`) are attributes in its record. So a

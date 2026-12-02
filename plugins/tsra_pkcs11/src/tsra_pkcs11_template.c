@@ -366,6 +366,18 @@ CK_RV tsra_pkcs11_keygen_check_template(
                 return rv;
             }
             break;
+        case CKA_ALWAYS_AUTHENTICATE:
+            /* Nothing would enforce it: there is no CKU_CONTEXT_SPECIFIC login. */
+            rv = tsra_pkcs11_tmpl_bool(a, &b);
+            if (rv != CKR_OK)
+            {
+                return rv;
+            }
+            if (b)
+            {
+                return CKR_ATTRIBUTE_VALUE_INVALID;
+            }
+            break;
         default:
             break; /* stored verbatim on the object */
         }
