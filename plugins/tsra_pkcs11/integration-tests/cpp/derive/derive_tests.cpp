@@ -841,9 +841,16 @@ TEST_F(derive, base_key_rules)
     };
     CK_OBJECT_HANDLE listed_pub = CK_INVALID_HANDLE;
     CK_OBJECT_HANDLE listed = CK_INVALID_HANDLE;
-    ASSERT_CKR_OK(
-        p11()->C_GenerateKeyPair(s_, &keygen, pub_tmpl, 1, priv_tmpl, 2, &listed_pub, &listed)
-    );
+    ASSERT_CKR_OK(p11()->C_GenerateKeyPair(
+        s_,
+        &keygen,
+        pub_tmpl,
+        std::size(pub_tmpl),
+        priv_tmpl,
+        std::size(priv_tmpl),
+        &listed_pub,
+        &listed
+    ));
     CK_BYTE data_value[] = { 1, 2, 3 };
     CK_OBJECT_CLASS data_class = CKO_DATA;
     CK_ATTRIBUTE data_tmpl[] = {
@@ -851,7 +858,7 @@ TEST_F(derive, base_key_rules)
         { CKA_VALUE, data_value, sizeof(data_value) },
     };
     CK_OBJECT_HANDLE data = CK_INVALID_HANDLE;
-    ASSERT_CKR_OK(p11()->C_CreateObject(s_, data_tmpl, 2, &data));
+    ASSERT_CKR_OK(p11()->C_CreateObject(s_, data_tmpl, std::size(data_tmpl), &data));
 
     CK_ULONG before = count_objects(s_);
     CK_ULONG len = AES128_KEY_BYTES;
