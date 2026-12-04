@@ -40,7 +40,7 @@
 /* The device API revision the module opens partitions at, as the OpenSSL
  * provider and engine do. Its sessions are V1 sessions, which a device that
  * serves only revision 2.x refuses. */
-static const struct tsra_api_rev k_api_rev = { 1, 0 };
+static const struct tsra_api_rev API_REV = { 1, 0 };
 
 /* Negative, zero or positive as revision `a` is below, at or above `b`. */
 static int api_rev_cmp(struct tsra_api_rev a, struct tsra_api_rev b)
@@ -115,8 +115,8 @@ int32_t tsra_pkcs11_hsm_enumerate_slots(void)
         snprintf(slot->device_path, sizeof(slot->device_path), "%s", (const char *)buf);
         slot->api_rev_major = (uint16_t)info.api_rev_max.major;
         slot->api_rev_minor = (uint16_t)info.api_rev_max.minor;
-        slot->token_recognized = (api_rev_cmp(info.api_rev_min, k_api_rev) <= 0) &&
-                                 (api_rev_cmp(k_api_rev, info.api_rev_max) <= 0);
+        slot->token_recognized = (api_rev_cmp(info.api_rev_min, API_REV) <= 0) &&
+                                 (api_rev_cmp(API_REV, info.api_rev_max) <= 0);
         if (!slot->token_recognized)
         {
             TSRA_PKCS11_LOG(
@@ -126,8 +126,8 @@ int32_t tsra_pkcs11_hsm_enumerate_slots(void)
                 info.api_rev_min.minor,
                 info.api_rev_max.major,
                 info.api_rev_max.minor,
-                k_api_rev.major,
-                k_api_rev.minor
+                API_REV.major,
+                API_REV.minor
             );
         }
         snprintf(slot->label, sizeof(slot->label), "TSRA partition %u", i);
@@ -363,7 +363,7 @@ CK_RV tsra_pkcs11_hsm_login(CK_SLOT_ID slot, const CK_BYTE *pin, uint32_t *out_s
         const char *path = sl->device_path;
         struct tsra_str spath = { (tsra_char *)path, (uint32_t)(strlen(path) + 1) };
         tsra_handle dev = 0;
-        tsra_status st = tsra_part_open(&spath, &dev, k_api_rev);
+        tsra_status st = tsra_part_open(&spath, &dev, API_REV);
         if (st != TSRA_OK)
         {
             TSRA_PKCS11_LOG("part_open failed: %d", (int)st);
