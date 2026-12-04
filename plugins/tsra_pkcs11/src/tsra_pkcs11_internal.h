@@ -113,6 +113,8 @@ typedef struct
     char device_path[512];  /* TSRA partition OS path (from part_get_info) */
     char label[64];
     char serial[24];
+    /* The device's highest API revision, reported as the firmware version.
+     * Enumeration checks the module's revision against the whole range. */
     uint16_t api_rev_major;
     uint16_t api_rev_minor;
 
