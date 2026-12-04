@@ -39,7 +39,9 @@
 
 /* The device API revision the module opens partitions at, as the OpenSSL
  * provider and engine do. Its sessions are V1 sessions, which a device that
- * serves only revision 2.x refuses. */
+ * serves only revision 2.x refuses. Not 1.1: V1 sessions work the same there,
+ * but the SDK then reads the partition key for provisioning with TBOR
+ * commands, which firmware that predates TBOR does not serve. */
 static const struct tsra_api_rev API_REV = { 1, 0 };
 
 /* Negative, zero or positive as revision `a` is below, at or above `b`. */
