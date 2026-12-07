@@ -128,7 +128,7 @@ static CK_ULONG ec_pkcs8_len(tsra_pkcs11_ec_curve_t curve)
     CK_ULONG oid_len = 0;
     (void)tsra_pkcs11_ec_curve_params(curve, &oid_len);
     CK_ULONG coord = tsra_pkcs11_ec_coord_len(curve);
-    CK_ULONG point = 1 + (2 * coord); /* EC_POINT_UNCOMPRESSED, then x and y */
+    CK_ULONG point = tsra_pkcs11_ec_point_len(curve);
     CK_ULONG sec1 = der_size(DER_VERSION_LEN) + der_size(coord) +
                     der_size(der_size(DER_BIT_STRING_UNUSED + point));
     CK_ULONG alg = der_size(der_size(OID_EC_PUBLIC_KEY_LEN) + oid_len);
@@ -452,7 +452,7 @@ CK_RV tsra_pkcs11_unwrap_private_build(
         {
             return CKR_DEVICE_ERROR;
         }
-        raw_len = 1 + (2 * tsra_pkcs11_ec_coord_len(t->curve)); /* the prefix, then x and y */
+        raw_len = tsra_pkcs11_ec_point_len(t->curve);
     }
     const CK_ATTRIBUTE *id = tsra_pkcs11_tmpl_find(tmpl, count, CKA_ID);
     if (id == NULL)
