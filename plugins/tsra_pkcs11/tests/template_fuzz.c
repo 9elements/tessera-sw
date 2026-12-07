@@ -219,10 +219,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         __builtin_trap();
     }
 
-    /* A blob length up to 3060 bytes reaches every private-key window; the
+    /* Semiblock steps from 400 bytes, one below the shortest window, reach
+     * every EC key's length (408, 456, 512) and each RSA size's window; the
      * input stands in for the device's public key info. */
     tsra_pkcs11_private_target pt;
-    if (tsra_pkcs11_unwrap_private_check(tmpl, count, (CK_ULONG)flags * 12u, &pt, NULL) == CKR_OK)
+    CK_ULONG wrapped_len = 400u + ((CK_ULONG)flags * 8u);
+    if (tsra_pkcs11_unwrap_private_check(tmpl, count, wrapped_len, &pt, NULL) == CKR_OK)
     {
         static tsra_pkcs11_private_fill pfill;
         CK_ATTRIBUTE priv_full[TEMPLATE_MAX_ATTRS + UNWRAP_PRIV_APPENDED_ATTRS];
