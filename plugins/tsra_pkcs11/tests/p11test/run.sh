@@ -23,6 +23,8 @@
 # simulator PIN 1234; TSRA_PKCS11_IMPORT the import tool, by default the one
 # the CMake build puts next to the module.
 set -euo pipefail
+# The log can hold the PIN and the work dir an RSA key: owner-only files.
+umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UPDATE=0
@@ -59,11 +61,16 @@ if ! echo "$SHA256  $WORK/$TARBALL" | sha256sum -c --status > /dev/null 2>&1; th
         fail "$TARBALL does not match its pinned SHA-256"
 fi
 SRC="$WORK/opensc-$VERSION"
-rm -rf "$SRC" "$WORK/store" "$WORK/report.json"
+rm -rf "$SRC" "$WORK/store" "$WORK/report.json" "$WORK/p11test.log"
 tar -xzf "$WORK/$TARBALL" -C "$WORK" "opensc-$VERSION/src" || fail "cannot unpack $TARBALL"
 # What configure would put in config.h for p11test: OpenSSL on, and the version.
 printf '#define ENABLE_OPENSSL 1\n#define VERSION "%s"\n#define PACKAGE_VERSION "%s"\n' \
     "$VERSION" "$VERSION" > "$SRC/config.h"
+# p11test names the PIN in its login failure message, and the gate prints the
+# log when it fails: the message loses the PIN.
+HELPERS="$SRC/src/tests/p11test/p11test_helpers.c"
+sed -i "s/ with user PIN '%s'\\\\n\", token\\.pin);/\\\\n\");/" "$HELPERS"
+! grep -q "user PIN '%s'" "$HELPERS" || fail "cannot drop the PIN from p11test's login message"
 gcc -O1 -w -I"$SRC" -I"$SRC/src" "$SRC"/src/tests/p11test/*.c -o "$WORK/p11test" \
     -lcrypto -lcmocka -ldl || fail "cannot build p11test"
 
