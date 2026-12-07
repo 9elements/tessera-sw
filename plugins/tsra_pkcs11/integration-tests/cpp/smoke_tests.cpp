@@ -58,7 +58,10 @@ TEST(api_revision, a_partition_without_revision_1_0_is_not_recognized)
     }
     struct
     {
-        const char *api_rev; /* the server's --api-rev, so TSRA_TEST_ARGS cannot pick it */
+        /* The server's --api-rev, so TSRA_TEST_ARGS cannot pick it. It starts
+         * the emulated device that supports the revision, which then serves
+         * its whole range: 1_0 starts Uno (1.0 and 1.1), 2_0 starts Duo. */
+        const char *api_rev;
         CK_RV want;
         const char *what;
     } rows[] = {
