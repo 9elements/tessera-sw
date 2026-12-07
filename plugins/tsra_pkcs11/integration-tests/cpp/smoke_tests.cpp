@@ -58,11 +58,11 @@ TEST(api_revision, a_partition_without_revision_1_0_is_not_recognized)
     }
     struct
     {
-        const char *api_rev; /* the server's --api-rev, empty for its default */
+        const char *api_rev; /* the server's --api-rev, so TSRA_TEST_ARGS cannot pick it */
         CK_RV want;
         const char *what;
     } rows[] = {
-        { "", CKR_OK, "a device serving 1.0 and 1.1 is the token" },
+        { "1_0", CKR_OK, "a device serving 1.0 and 1.1 is the token" },
         { "2_0", CKR_TOKEN_NOT_RECOGNIZED, "a device serving only 2.0 takes only V2 sessions" },
     };
     for (const auto &row : rows)
