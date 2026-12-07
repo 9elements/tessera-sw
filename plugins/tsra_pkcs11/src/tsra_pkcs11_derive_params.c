@@ -180,8 +180,8 @@ CK_RV tsra_pkcs11_ecdh_peer_spki(
     CK_ULONG *spki_len
 )
 {
-    CK_ULONG coord = tsra_pkcs11_ec_coord_len(curve);
-    if ((spki == NULL) || (spki_len == NULL) || (coord == 0))
+    CK_ULONG point_len = tsra_pkcs11_ec_point_len(curve);
+    if ((spki == NULL) || (spki_len == NULL) || (point_len == 0))
     {
         return CKR_ARGUMENTS_BAD;
     }
@@ -192,7 +192,6 @@ CK_RV tsra_pkcs11_ecdh_peer_spki(
     /* PKCS#11 passes the bare point and allows the DER form CKA_EC_POINT
      * holds. The two never have the same length on one curve, so the length
      * picks the form; the DER one is read as CKA_EC_POINT is checked. */
-    CK_ULONG point_len = 1 + (2 * coord);
     const CK_BYTE *point = data;
     if ((len != point_len) && !tsra_pkcs11_ec_point_from_der(data, len, curve, &point))
     {

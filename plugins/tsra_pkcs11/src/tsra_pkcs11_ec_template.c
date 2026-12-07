@@ -162,6 +162,11 @@ static CK_ULONG uncompressed_len(const curve_info *c)
     return (c != NULL) ? (1 + (2 * c->coord_len)) : 0;
 }
 
+CK_ULONG tsra_pkcs11_ec_point_len(tsra_pkcs11_ec_curve_t curve)
+{
+    return uncompressed_len(find_curve(curve));
+}
+
 bool tsra_pkcs11_ec_point_from_der(
     const void *value,
     CK_ULONG len,

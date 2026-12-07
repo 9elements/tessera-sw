@@ -77,6 +77,10 @@ CK_RV tsra_pkcs11_ec_params_curve(const void *value, CK_ULONG len, tsra_pkcs11_e
  * any other value. */
 CK_ULONG tsra_pkcs11_ec_coord_len(tsra_pkcs11_ec_curve_t curve);
 
+/* The byte length of an uncompressed point on `curve`: EC_POINT_UNCOMPRESSED,
+ * then both coordinates; 0 for any other value. */
+CK_ULONG tsra_pkcs11_ec_point_len(tsra_pkcs11_ec_curve_t curve);
+
 /* The size of `curve` in bits (256, 384 or 521), which is also the size of
  * its ECDH shared secret; 0 for any other value. */
 CK_ULONG tsra_pkcs11_ec_curve_bits(tsra_pkcs11_ec_curve_t curve);
@@ -113,8 +117,8 @@ CK_RV tsra_pkcs11_ec_point_check(const void *value, CK_ULONG len, tsra_pkcs11_ec
  * The uncompressed point inside a CKA_EC_POINT value of `curve`, read by the
  * rules of tsra_pkcs11_ec_point_check (minimal DER lengths only): true with
  * *point at its first byte, EC_POINT_UNCOMPRESSED, when the check would pass;
- * false otherwise, *point untouched. The point is 1 + 2 *
- * tsra_pkcs11_ec_coord_len(curve) bytes and lies within `value`.
+ * false otherwise, *point untouched. The point is
+ * tsra_pkcs11_ec_point_len(curve) bytes and lies within `value`.
  */
 bool tsra_pkcs11_ec_point_from_der(
     const void *value,
