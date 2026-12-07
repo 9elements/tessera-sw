@@ -16,8 +16,9 @@
 #   nginx.sh <module.so> [provider.so]
 #
 # The module takes its device settings from the environment (TSRA_DDI_ARGS,
-# TSRA_PKCS11_ID, TSRA_PKCS11_OBK_PATH); the script gives it a fresh file
-# store. provider.so defaults to pkcs11.so in OpenSSL's module directory.
+# TSRA_PKCS11_ID, TSRA_PKCS11_OBK_PATH) or the file TSRA_PKCS11_CONF names;
+# the script gives it a fresh file store. provider.so defaults to pkcs11.so
+# in OpenSSL's module directory.
 # TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234, TSRA_PKCS11_IMPORT
 # the import tool (the one the CMake build puts next to the module).
 set -euo pipefail
@@ -106,6 +107,8 @@ error_log $WORK/error.log info;
 env OPENSSL_CONF;
 env PKCS11_PROVIDER_DEBUG;
 env TSRA_DDI_ARGS;
+env TSRA_PKCS11_CONF;
+env TSRA_PKCS11_DEBUG;
 env TSRA_PKCS11_ID;
 env TSRA_PKCS11_OBK_PATH;
 env TSRA_PKCS11_PERSIST;
