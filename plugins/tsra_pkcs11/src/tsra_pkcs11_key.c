@@ -187,6 +187,12 @@ static CK_RV get_prop_alloc(tsra_handle key, uint32_t id, CK_BYTE **out, CK_ULON
     return CKR_OK;
 }
 
+/* Every masked scope a key call takes; anything else is a caller error. */
+static bool scope_ok(tsra_pkcs11_key_scope_t scope)
+{
+    return (scope == TSRA_PKCS11_SCOPE_PARTITION) || (scope == TSRA_PKCS11_SCOPE_SESSION);
+}
+
 CK_RV tsra_pkcs11_key_aes_generate(
     uint32_t hsm_session,
     tsra_pkcs11_key_kind_t kind,
@@ -196,8 +202,7 @@ CK_RV tsra_pkcs11_key_aes_generate(
     CK_ULONG *out_blob_len
 )
 {
-    if ((out_blob == NULL) || (out_blob_len == NULL) ||
-        ((scope != TSRA_PKCS11_SCOPE_PARTITION) && (scope != TSRA_PKCS11_SCOPE_SESSION)))
+    if ((out_blob == NULL) || (out_blob_len == NULL) || !scope_ok(scope))
     {
         return CKR_ARGUMENTS_BAD;
     }
@@ -334,8 +339,8 @@ CK_RV tsra_pkcs11_key_aes_unwrap(
     uint32_t mgf1 = 0;
     if ((out_blob == NULL) || (out_blob_len == NULL) || (wrapped == NULL) || (wrapped_len == 0) ||
         (wrapped_len > (CK_ULONG)UINT32_MAX) || (aes_key_bits > (CK_ULONG)UINT32_MAX) ||
-        ((scope != TSRA_PKCS11_SCOPE_PARTITION) && (scope != TSRA_PKCS11_SCOPE_SESSION)) ||
-        !device_kind(kind, &dev_kind, &keygen_algo) || !oaep_hash_ids(oaep_hash, &hash, &mgf1))
+        !scope_ok(scope) || !device_kind(kind, &dev_kind, &keygen_algo) ||
+        !oaep_hash_ids(oaep_hash, &hash, &mgf1))
     {
         return CKR_ARGUMENTS_BAD;
     }
@@ -799,8 +804,7 @@ CK_RV tsra_pkcs11_key_ec_generate(
 )
 {
     if ((out_blob == NULL) || (out_blob_len == NULL) || (out_spki == NULL) ||
-        (out_spki_len == NULL) || (tsra_pkcs11_ec_coord_len(curve) == 0) ||
-        ((scope != TSRA_PKCS11_SCOPE_PARTITION) && (scope != TSRA_PKCS11_SCOPE_SESSION)))
+        (out_spki_len == NULL) || (tsra_pkcs11_ec_coord_len(curve) == 0) || !scope_ok(scope))
     {
         return CKR_ARGUMENTS_BAD;
     }
@@ -1106,12 +1110,6 @@ void tsra_pkcs11_key_sign_stream_free(uint32_t ctx)
     {
         (void)tsra_free_ctx_handle(ctx);
     }
-}
-
-/* Every masked scope a key call takes; anything else is a caller error. */
-static bool scope_ok(tsra_pkcs11_key_scope_t scope)
-{
-    return (scope == TSRA_PKCS11_SCOPE_PARTITION) || (scope == TSRA_PKCS11_SCOPE_SESSION);
 }
 
 CK_RV tsra_pkcs11_key_ecdh(
