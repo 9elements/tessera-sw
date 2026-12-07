@@ -172,7 +172,9 @@ CK_RV C_DeriveKey(
     }
 
     /* A derived key is private unless the template says otherwise (see
-     * tsra_pkcs11_derive_build_template); the scope does not depend on it. */
+     * tsra_pkcs11_derive_build_template); the scope does not depend on it.
+     * Only an absent attribute fails the read and keeps that default:
+     * tsra_pkcs11_derive_check_template refused a malformed one. */
     CK_BBOOL priv = CK_TRUE;
     (void
     )tsra_pkcs11_tmpl_bool(tsra_pkcs11_tmpl_find(target.tmpl, target.count, CKA_PRIVATE), &priv);
