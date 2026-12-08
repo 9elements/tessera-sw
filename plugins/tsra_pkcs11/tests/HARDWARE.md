@@ -173,7 +173,7 @@ and the result of the last hardware run.
   HMAC key type succeeds; a firmware that does not write the requested HMAC
   type into the derived key's masked blob fails that derive in the SDK. The
   HMAC tags of keys derived from the NIST ECDH vectors equal the host's for
-  each hash, and a message of 1025 bytes is refused before the device.
+  each hash, also over 1024 bytes, the most the device command holds.
 - Cases: `ec_sign.every_curve_and_hash_signs_what_the_host_verifies` (a
   64-byte hash on P-256 and P-384 is the over-long digest), `unwrap_kat.*`,
   `unwrap.*`, `derive.*`, `hmac.*` (the `*_in_device_byte_order` cases pin
