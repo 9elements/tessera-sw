@@ -162,7 +162,7 @@ static CK_RV bind_key(
         }
         op->hsm_key = sign ? priv : pub;
         op->hsm_other = sign ? pub : priv;
-        op->sig_len = bits / CHAR_BIT; /* the device's sizes are whole bytes */
+        op->sig_len = bits / CHAR_BIT; /* the unmask takes 2048, 3072 or 4096 bits only */
         return CKR_OK;
     }
     default:

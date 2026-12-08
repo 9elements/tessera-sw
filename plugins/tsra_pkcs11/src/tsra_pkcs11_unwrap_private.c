@@ -66,13 +66,11 @@ _Static_assert(
     "every private usage has its public counterpart"
 );
 
-/* The room tsra_pkcs11_unwrap_private_build needs. The private key: four
- * defaults (CKA_PRIVATE, CKA_SENSITIVE, CKA_EXTRACTABLE, CKA_ID), a usage
- * flag each, two public values and four origin attributes. The public key:
- * class, key type, CKA_TOKEN, CKA_PRIVATE, CKA_ID and CKA_LABEL, a usage flag
- * each, three public values, CKA_LOCAL and CKA_KEY_GEN_MECHANISM. */
-_Static_assert(UNWRAP_PRIV_APPENDED_ATTRS == (4 + USAGE_COUNT + 2 + 4), "the private key's room");
-_Static_assert(UNWRAP_PUB_ATTRS == (6 + USAGE_COUNT + 3 + 2), "the public key's room");
+/* The public values an RSA private key repeats: the modulus and the public
+ * exponent (an EC private key repeats one, CKA_EC_PARAMS). */
+#define PRIV_PUBLIC_VALUES 2
+/* The public key's attributes a template may add: CKA_LABEL. */
+#define PUB_TEMPLATE_ATTRS 1
 
 /*
  * The PKCS#8 length of an RSA key of `k` modulus bytes with every component at
@@ -484,25 +482,45 @@ CK_RV tsra_pkcs11_unwrap_private_build(
      * modulus and the public exponent on an RSA private key too. */
     if (t->key_type == CKK_RSA)
     {
-        priv_full[k++] = pub_values[0];
-        priv_full[k++] = pub_values[1];
+        for (size_t i = 0; i < PRIV_PUBLIC_VALUES; i++)
+        {
+            priv_full[k++] = pub_values[i];
+        }
     }
     else
     {
         tsra_pkcs11_tmpl_append(priv_full, &k, tmpl, count, ec_params);
     }
-    priv_full[k++] = local;
-    priv_full[k++] = (CK_ATTRIBUTE){ CKA_ALWAYS_SENSITIVE, &fill->bfalse, sizeof(fill->bfalse) };
-    priv_full[k++] = (CK_ATTRIBUTE){ CKA_NEVER_EXTRACTABLE, &fill->bfalse, sizeof(fill->bfalse) };
-    priv_full[k++] = kgm;
+    const CK_ATTRIBUTE priv_origin[] = {
+        local,
+        { CKA_ALWAYS_SENSITIVE, &fill->bfalse, sizeof(fill->bfalse) },
+        { CKA_NEVER_EXTRACTABLE, &fill->bfalse, sizeof(fill->bfalse) },
+        kgm,
+    };
+    for (size_t i = 0; i < (sizeof(priv_origin) / sizeof(priv_origin[0])); i++)
+    {
+        priv_full[k++] = priv_origin[i];
+    }
+    _Static_assert(
+        UNWRAP_PRIV_APPENDED_ATTRS ==
+            ((sizeof(priv_defaults) / sizeof(priv_defaults[0])) + USAGE_COUNT + PRIV_PUBLIC_VALUES +
+             (sizeof(priv_origin) / sizeof(priv_origin[0]))),
+        "UNWRAP_PRIV_APPENDED_ATTRS counts what the private key gets besides the template"
+    );
     *priv_n = k;
 
     k = 0;
-    pub_full[k++] = (CK_ATTRIBUTE){ CKA_CLASS, &fill->pub_cls, sizeof(fill->pub_cls) };
-    pub_full[k++] = (CK_ATTRIBUTE){ CKA_KEY_TYPE, &fill->kt, sizeof(fill->kt) };
-    pub_full[k++] = (CK_ATTRIBUTE){ CKA_TOKEN, &fill->token, sizeof(fill->token) };
-    pub_full[k++] = (CK_ATTRIBUTE){ CKA_PRIVATE, &fill->bfalse, sizeof(fill->bfalse) };
-    pub_full[k++] = id_attr;
+    const CK_ATTRIBUTE pub_identity[] = {
+        { CKA_CLASS, &fill->pub_cls, sizeof(fill->pub_cls) },
+        { CKA_KEY_TYPE, &fill->kt, sizeof(fill->kt) },
+        { CKA_TOKEN, &fill->token, sizeof(fill->token) },
+        { CKA_PRIVATE, &fill->bfalse, sizeof(fill->bfalse) },
+        id_attr,
+    };
+    for (size_t i = 0; i < (sizeof(pub_identity) / sizeof(pub_identity[0])); i++)
+    {
+        pub_full[k++] = pub_identity[i];
+    }
     const CK_ATTRIBUTE *label = tsra_pkcs11_tmpl_find(tmpl, count, CKA_LABEL);
     if (label != NULL)
     {
@@ -522,11 +540,21 @@ CK_RV tsra_pkcs11_unwrap_private_build(
     }
     else
     {
+        /* Two values, fewer than an RSA key's. */
         pub_full[k++] = ec_params;
         pub_full[k++] = (CK_ATTRIBUTE){ CKA_EC_POINT, fill->point, point_len };
     }
-    pub_full[k++] = local;
-    pub_full[k++] = kgm;
+    const CK_ATTRIBUTE pub_origin[] = { local, kgm };
+    for (size_t i = 0; i < (sizeof(pub_origin) / sizeof(pub_origin[0])); i++)
+    {
+        pub_full[k++] = pub_origin[i];
+    }
+    _Static_assert(
+        UNWRAP_PUB_ATTRS == ((sizeof(pub_identity) / sizeof(pub_identity[0])) + PUB_TEMPLATE_ATTRS +
+                             USAGE_COUNT + (sizeof(pub_values) / sizeof(pub_values[0])) +
+                             (sizeof(pub_origin) / sizeof(pub_origin[0]))),
+        "UNWRAP_PUB_ATTRS counts everything the public key gets"
+    );
     *pub_n = k;
     return CKR_OK;
 }

@@ -27,6 +27,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* SHA-224's digest length (FIPS 180-4); the module computes no SHA-224. */
+#define SHA224_DIGEST_LEN 28
+
 static int g_fail = 0;
 static int g_checks = 0;
 
@@ -61,7 +64,7 @@ static const struct
     CK_ULONG len;
 } HASHES[] = {
     { CKM_SHA_1, CKG_MGF1_SHA1, TSRA_PKCS11_SHA1_DIGEST_LEN },
-    { CKM_SHA224, CKG_MGF1_SHA224, 28 },
+    { CKM_SHA224, CKG_MGF1_SHA224, SHA224_DIGEST_LEN },
     { CKM_SHA256, CKG_MGF1_SHA256, TSRA_PKCS11_SHA256_DIGEST_LEN },
     { CKM_SHA384, CKG_MGF1_SHA384, TSRA_PKCS11_SHA384_DIGEST_LEN },
     { CKM_SHA512, CKG_MGF1_SHA512, TSRA_PKCS11_SHA512_DIGEST_LEN },
@@ -106,7 +109,7 @@ static void test_sign_params(void)
     printf("== sign_params_check ==\n");
     bool is_pss = true;
     CK_RSA_PKCS_PSS_PARAMS out;
-    CK_RSA_PKCS_PSS_PARAMS p = { CKM_SHA256, CKG_MGF1_SHA256, 32 };
+    CK_RSA_PKCS_PSS_PARAMS p = { CKM_SHA256, CKG_MGF1_SHA256, TSRA_PKCS11_SHA256_DIGEST_LEN };
     CK_MECHANISM m = { CKM_SHA256_RSA_PKCS_PSS, &p, sizeof(p) };
     CHECK(
         (tsra_pkcs11_sign_params_check(&m, &out, &is_pss) == CKR_OK) && is_pss &&
@@ -267,10 +270,14 @@ static void test_oaep_params(void)
     CHECK(all, "SHA-256, SHA-384 or SHA-512 with MGF1 of the same hash only (SHA-1 refused)");
 
     CK_BYTE label[] = { 'l', 'a', 'b', 'e', 'l' };
-    CK_RSA_PKCS_OAEP_PARAMS p = { CKM_SHA384, CKG_MGF1_SHA384, CKZ_DATA_SPECIFIED, label, 5 };
+    CK_RSA_PKCS_OAEP_PARAMS p = { CKM_SHA384,
+                                  CKG_MGF1_SHA384,
+                                  CKZ_DATA_SPECIFIED,
+                                  label,
+                                  sizeof(label) };
     CHECK(
         (tsra_pkcs11_oaep_params_check(&p, sizeof(p), &out) == CKR_OK) && (out.label == label) &&
-            (out.label_len == 5),
+            (out.label_len == sizeof(label)),
         "a label is passed through"
     );
     p.ulSourceDataLen = 0;

@@ -1072,8 +1072,8 @@ CK_RV tsra_pkcs11_key_rsa_unmask(
     uint32_t bits = 0;
     struct tsra_key_prop prop = { TSRA_KEY_PROP_ID_BIT_LEN, &bits, sizeof(bits) };
     st = tsra_key_get_prop(pub, &prop);
-    if ((st != TSRA_STATUS_SUCCESS) || (bits < RSA_MIN_KEY_BITS) || (bits > RSA_MAX_KEY_BITS) ||
-        ((bits % CHAR_BIT) != 0))
+    if ((st != TSRA_STATUS_SUCCESS) ||
+        ((bits != RSA_MIN_KEY_BITS) && (bits != RSA_MID_KEY_BITS) && (bits != RSA_MAX_KEY_BITS)))
     {
         TSRA_PKCS11_LOG("RSA size readback failed: %d (%u bits)", (int)st, bits);
         tsra_pkcs11_key_release(priv);

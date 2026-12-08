@@ -120,9 +120,9 @@ CK_RV verify_with(
 }
 
 /// The hash length of a hash mechanism.
-size_t h_len(CK_MECHANISM_TYPE hash)
+CK_ULONG h_len(CK_MECHANISM_TYPE hash)
 {
-    return host::digest(hash_name(hash), {}).size();
+    return static_cast<CK_ULONG>(host::digest(hash_name(hash), {}).size());
 }
 
 } // namespace
@@ -138,7 +138,7 @@ class rsa_sign : public PrivateUnwrapSession
         {
             return;
         }
-        ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(2048), CKK_RSA, CKA_SIGN, &pair_));
+        ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(kRsa2048Bits), CKK_RSA, CKA_SIGN, &pair_));
     }
 
     UnwrappedPair pair_;
@@ -231,11 +231,11 @@ TEST_F(rsa_sign, every_size_and_hash_agrees_with_the_host)
 
 TEST_F(rsa_sign, pss_takes_every_salt_the_key_allows)
 {
-    EVP_PKEY *key = host_rsa(2048);
+    EVP_PKEY *key = host_rsa(kRsa2048Bits);
     for (const Pkcs1 &p : kPss)
     {
         SCOPED_TRACE(hash_name(p.hash));
-        CK_ULONG longest = max_salt(2048, h_len(p.hash));
+        CK_ULONG longest = max_salt(kRsa2048Bits, h_len(p.hash));
         for (CK_ULONG salt : { CK_ULONG{ 0 }, CK_ULONG{ 1 }, longest })
         {
             SCOPED_TRACE(salt);
@@ -265,7 +265,7 @@ TEST_F(rsa_sign, pss_takes_every_salt_the_key_allows)
 
 TEST_F(rsa_sign, pre_hashed_pss_signs_one_hash)
 {
-    EVP_PKEY *key = host_rsa(2048);
+    EVP_PKEY *key = host_rsa(kRsa2048Bits);
     for (CK_MECHANISM_TYPE hash : { CKM_SHA_1, CKM_SHA256, CKM_SHA384, CKM_SHA512 })
     {
         SCOPED_TRACE(hash_name(hash));
@@ -295,11 +295,11 @@ TEST_F(rsa_sign, pre_hashed_pss_signs_one_hash)
         );
         EXPECT_CKR(CKR_DATA_LEN_RANGE, verify_with(s_, &m.mech, pair_.pub, longer, sig));
     }
-    PssMechanism m(CKM_RSA_PKCS_PSS, CKM_SHA256, 32);
-    CK_BYTE sig[256];
+    PssMechanism m(CKM_RSA_PKCS_PSS, CKM_SHA256, h_len(CKM_SHA256));
+    CK_BYTE sig[kRsa2048Bytes];
     CK_ULONG len = sizeof(sig);
     ASSERT_CKR_OK(p11()->C_SignInit(s_, &m.mech, pair_.priv));
-    EXPECT_CKR(CKR_FUNCTION_NOT_SUPPORTED, p11()->C_SignUpdate(s_, msg_.data(), 32))
+    EXPECT_CKR(CKR_FUNCTION_NOT_SUPPORTED, p11()->C_SignUpdate(s_, msg_.data(), h_len(CKM_SHA256)))
         << "the SDK streams no caller-made hash";
     ASSERT_CKR_OK(p11()->C_VerifyInit(s_, &m.mech, pair_.pub));
     EXPECT_CKR(CKR_FUNCTION_NOT_SUPPORTED, p11()->C_VerifyFinal(s_, sig, len));
@@ -313,10 +313,12 @@ TEST_F(rsa_sign, mechanism_and_parameter_rules)
         CK_MECHANISM mech;
         CK_RV want;
     };
-    CK_RSA_PKCS_PSS_PARAMS ok = { CKM_SHA256, CKG_MGF1_SHA256, 32 };
-    CK_RSA_PKCS_PSS_PARAMS other_hash = { CKM_SHA384, CKG_MGF1_SHA384, 32 };
-    CK_RSA_PKCS_PSS_PARAMS other_mgf = { CKM_SHA256, CKG_MGF1_SHA384, 32 };
-    CK_RSA_PKCS_PSS_PARAMS sha224 = { CKM_SHA224, CKG_MGF1_SHA224, 28 };
+    CK_RSA_PKCS_PSS_PARAMS ok = { CKM_SHA256, CKG_MGF1_SHA256, h_len(CKM_SHA256) };
+    CK_RSA_PKCS_PSS_PARAMS other_hash = { CKM_SHA384, CKG_MGF1_SHA384, h_len(CKM_SHA384) };
+    CK_RSA_PKCS_PSS_PARAMS other_mgf = { CKM_SHA256, CKG_MGF1_SHA384, h_len(CKM_SHA256) };
+    CK_RSA_PKCS_PSS_PARAMS sha224 = { CKM_SHA224,
+                                      CKG_MGF1_SHA224,
+                                      host::digest("SHA224", {}).size() };
     std::vector<Case> cases = {
         { "PSS without parameters",
           { CKM_SHA256_RSA_PKCS_PSS, nullptr, 0 },
@@ -370,13 +372,13 @@ TEST_F(rsa_sign, multi_part_matches_one_shot)
             EXPECT_CKR_OK(verify_multipart(s_, p.mech, pair_.pub, msg_, chunk, one));
         }
     }
-    EVP_PKEY *key = host_rsa(2048);
+    EVP_PKEY *key = host_rsa(kRsa2048Bits);
     for (const Pkcs1 &p : kPss)
     {
         SCOPED_TRACE(hash_name(p.hash));
         int salt = static_cast<int>(h_len(p.hash));
         PssMechanism m(p.mech, p.hash, static_cast<CK_ULONG>(salt));
-        CK_BYTE sig[256];
+        CK_BYTE sig[kRsa2048Bytes];
         CK_ULONG len = sizeof(sig);
         ASSERT_CKR_OK(p11()->C_SignInit(s_, &m.mech, pair_.priv));
         ASSERT_CKR_OK(p11()->C_SignUpdate(s_, msg_.data(), 40));
@@ -396,37 +398,37 @@ TEST_F(rsa_sign, multi_part_matches_one_shot)
 TEST_F(rsa_sign, sizing_follows_the_two_call_rules)
 {
     CK_MECHANISM m = { CKM_SHA256_RSA_PKCS, nullptr, 0 };
-    std::vector<CK_BYTE> buf(300, 0xEE);
+    std::vector<CK_BYTE> buf(kRsa2048Bytes + 1, kUntouched);
     ASSERT_CKR_OK(p11()->C_SignInit(s_, &m, pair_.priv));
     CK_ULONG len = 0;
     ASSERT_CKR_OK(p11()->C_Sign(s_, msg_.data(), 100, nullptr, &len));
-    EXPECT_EQ(256u, len) << "a NULL buffer learns the modulus length";
-    len = 255;
+    EXPECT_EQ(kRsa2048Bytes, len) << "a NULL buffer learns the modulus length";
+    len = kRsa2048Bytes - 1;
     EXPECT_CKR(CKR_BUFFER_TOO_SMALL, p11()->C_Sign(s_, msg_.data(), 100, buf.data(), &len));
-    EXPECT_EQ(256u, len);
-    EXPECT_EQ(0xEE, buf[0]) << "nothing written";
-    len = 300;
+    EXPECT_EQ(kRsa2048Bytes, len);
+    EXPECT_EQ(kUntouched, buf[0]) << "nothing written";
+    len = static_cast<CK_ULONG>(buf.size());
     ASSERT_CKR_OK(p11()->C_Sign(s_, msg_.data(), 100, buf.data(), &len))
         << "the operation survived";
-    EXPECT_EQ(256u, len) << "a larger buffer gets the exact length";
-    EXPECT_EQ(0xEE, buf[256]) << "nothing past the signature";
-    buf.resize(256);
-    EXPECT_EQ(host::rsa_sign(host_rsa(2048), "SHA256", RSA_PKCS1_PADDING, msg_), buf);
+    EXPECT_EQ(kRsa2048Bytes, len) << "a larger buffer gets the exact length";
+    EXPECT_EQ(kUntouched, buf[kRsa2048Bytes]) << "nothing past the signature";
+    buf.resize(kRsa2048Bytes);
+    EXPECT_EQ(host::rsa_sign(host_rsa(kRsa2048Bits), "SHA256", RSA_PKCS1_PADDING, msg_), buf);
 
     ASSERT_CKR_OK(p11()->C_SignInit(s_, &m, pair_.priv));
     ASSERT_CKR_OK(p11()->C_SignUpdate(s_, msg_.data(), 100));
     len = 0;
     ASSERT_CKR_OK(p11()->C_SignFinal(s_, nullptr, &len));
-    EXPECT_EQ(256u, len);
+    EXPECT_EQ(kRsa2048Bytes, len);
     len = 10;
     EXPECT_CKR(CKR_BUFFER_TOO_SMALL, p11()->C_SignFinal(s_, buf.data(), &len));
-    len = 256;
+    len = kRsa2048Bytes;
     ASSERT_CKR_OK(p11()->C_SignFinal(s_, buf.data(), &len));
 }
 
 TEST_F(rsa_sign, verification_refuses_what_it_must)
 {
-    PssMechanism pss(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, 32);
+    PssMechanism pss(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, h_len(CKM_SHA256));
     std::vector<CK_BYTE> sig;
     ASSERT_CKR_OK(sign_oneshot(s_, CKM_SHA256_RSA_PKCS, pair_.priv, msg_, sig));
     ASSERT_CKR_OK(verify_oneshot(s_, CKM_SHA256_RSA_PKCS, pair_.pub, msg_, sig));
@@ -471,7 +473,7 @@ TEST_F(rsa_sign, verification_refuses_what_it_must)
 
     std::vector<CK_BYTE> pss_sig;
     ASSERT_CKR_OK(sign_with(s_, &pss.mech, pair_.priv, msg_, pss_sig));
-    PssMechanism other_salt(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, 20);
+    PssMechanism other_salt(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, h_len(CKM_SHA256) - 1);
     EXPECT_CKR(CKR_SIGNATURE_INVALID, verify_with(s_, &other_salt.mech, pair_.pub, msg_, pss_sig))
         << "PSS verifies with the salt length it was made with";
     EXPECT_CKR(
@@ -485,8 +487,9 @@ TEST_F(rsa_sign, verification_refuses_what_it_must)
         CKR_SIGNATURE_LEN_RANGE,
         verify_oneshot(s_, CKM_SHA256_RSA_PKCS, other_key.pub, msg_, sig)
     ) << "another key's length";
-    EXPECT_FALSE(host::rsa_verify(host_rsa(2048), "SHA256", RSA_PKCS1_PADDING, msg_, flipped))
-        << "the host refuses the same corruption: it is no rubber stamp";
+    EXPECT_FALSE(
+        host::rsa_verify(host_rsa(kRsa2048Bits), "SHA256", RSA_PKCS1_PADDING, msg_, flipped)
+    ) << "the host refuses the same corruption: it is no rubber stamp";
 }
 
 TEST_F(rsa_sign, usage_and_key_rules)
@@ -497,7 +500,7 @@ TEST_F(rsa_sign, usage_and_key_rules)
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_VerifyInit(s_, &m, pair_.priv))
         << "a private key does not verify";
     UnwrappedPair decrypt;
-    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(2048), CKK_RSA, CKA_DECRYPT, &decrypt));
+    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(kRsa2048Bits), CKK_RSA, CKA_DECRYPT, &decrypt));
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_SignInit(s_, &m, decrypt.priv))
         << "a decrypting key does not sign";
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_VerifyInit(s_, &m, decrypt.pub));
@@ -540,9 +543,9 @@ TEST_F(rsa_sign, usage_and_key_rules)
         { CKA_ALLOWED_MECHANISMS, &only_pss, sizeof(only_pss) },
     };
     CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
-    ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(2048)), limited, &key));
+    ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(kRsa2048Bits)), limited, &key));
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_SignInit(s_, &m, key));
-    PssMechanism pss(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, 32);
+    PssMechanism pss(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, h_len(CKM_SHA256));
     EXPECT_CKR_OK(p11()->C_SignInit(s_, &pss.mech, key));
 }
 
@@ -550,7 +553,11 @@ TEST_F(rsa_sign, every_way_an_operation_ends_gives_its_device_keys_back)
 {
     // The paths that run RSA code; the key-independent ones (cancel, session
     // close, bad arguments) are in ec/sign_tests.cpp.
-    PssMechanism too_long(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, 223);
+    PssMechanism too_long(
+        CKM_SHA256_RSA_PKCS_PSS,
+        CKM_SHA256,
+        max_salt(kRsa2048Bits, h_len(CKM_SHA256)) + 1
+    );
     std::vector<CK_BYTE> sig;
     ASSERT_CKR_OK(sign_oneshot(s_, CKM_SHA256_RSA_PKCS, pair_.priv, msg_, sig));
     std::vector<TerminationPath> paths = {
@@ -580,7 +587,9 @@ TEST_F(rsa_sign, every_way_an_operation_ends_gives_its_device_keys_back)
     // the gate's logout.
     PrivateTemplate t(CKK_RSA, CKA_SIGN, CK_FALSE, "leak-gate", CK_FALSE);
     CK_OBJECT_HANDLE fresh_key = CK_INVALID_HANDLE;
-    ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(2048)), t.attrs, &fresh_key));
+    ASSERT_CKR_OK(
+        unwrap_with_template(s_, priv_, blob_of(host_rsa(kRsa2048Bits)), t.attrs, &fresh_key)
+    );
     std::vector<CK_BYTE> fresh_sig;
     auto fresh = [&] { return sign_oneshot(s_, CKM_SHA256_RSA_PKCS, fresh_key, msg_, fresh_sig); };
     ASSERT_NO_FATAL_FAILURE(leak_gate(s_, paths, fresh));

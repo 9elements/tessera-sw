@@ -38,7 +38,6 @@ size_t max_msg(size_t bits, CK_MECHANISM_TYPE hash)
 }
 
 /// A byte no result has, to see what a call wrote.
-constexpr CK_BYTE kUntouched = 0xEE;
 
 /// The hash mechanism of an OpenSSL digest name.
 CK_MECHANISM_TYPE hash_of(const std::string &md)
@@ -59,7 +58,7 @@ class rsa_oaep : public PrivateUnwrapSession
         {
             return;
         }
-        ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(2048), CKK_RSA, CKA_DECRYPT, &pair_));
+        ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(kRsa2048Bits), CKK_RSA, CKA_DECRYPT, &pair_));
     }
 
     UnwrappedPair pair_;
@@ -171,7 +170,7 @@ TEST_F(rsa_oaep, length_rules)
         SCOPED_TRACE(hash_name(hash));
         OaepMechanism m(hash);
         std::vector<CK_BYTE> out;
-        std::vector<CK_BYTE> longest = pattern(max_msg(2048, hash));
+        std::vector<CK_BYTE> longest = pattern(max_msg(kRsa2048Bits, hash));
         EXPECT_CKR_OK(crypt_oneshot(s_, true, &m.mech, pair_.pub, longest, out));
         std::vector<CK_BYTE> too_long = pattern(longest.size() + 1);
         EXPECT_CKR(CKR_DATA_LEN_RANGE, crypt_oneshot(s_, true, &m.mech, pair_.pub, too_long, out))
@@ -190,12 +189,13 @@ TEST_F(rsa_oaep, length_rules)
 TEST_F(rsa_oaep, a_bad_ciphertext_is_one_error_and_leaves_the_buffer_untouched)
 {
     host::Bytes label = { 'r', 'i', 'g', 'h', 't' };
-    host::Bytes ct = host::rsa_oaep_encrypt(host_rsa(2048), "SHA256", pattern(32), label);
+    host::Bytes ct = host::rsa_oaep_encrypt(host_rsa(kRsa2048Bits), "SHA256", pattern(32), label);
     host::Bytes flipped = ct;
     flipped[100] ^= 0x01;
     host::Bytes zeros(ct.size(), 0);
     host::Bytes above(ct.size(), 0xFF);
-    host::Bytes other_hash = host::rsa_oaep_encrypt(host_rsa(2048), "SHA384", pattern(32), label);
+    host::Bytes other_hash =
+        host::rsa_oaep_encrypt(host_rsa(kRsa2048Bits), "SHA384", pattern(32), label);
     struct
     {
         const char *what;
@@ -214,7 +214,7 @@ TEST_F(rsa_oaep, a_bad_ciphertext_is_one_error_and_leaves_the_buffer_untouched)
         SCOPED_TRACE(c.what);
         OaepMechanism m(CKM_SHA256, c.label);
         ASSERT_CKR_OK(p11()->C_DecryptInit(s_, &m.mech, pair_.priv));
-        std::vector<CK_BYTE> out(256, kUntouched);
+        std::vector<CK_BYTE> out(kRsa2048Bytes, kUntouched);
         CK_ULONG len = static_cast<CK_ULONG>(out.size());
         EXPECT_CKR(
             CKR_ENCRYPTED_DATA_INVALID,
@@ -226,11 +226,11 @@ TEST_F(rsa_oaep, a_bad_ciphertext_is_one_error_and_leaves_the_buffer_untouched)
                 &len
             )
         ) << "one code for every failure: no padding oracle";
-        EXPECT_EQ(std::vector<CK_BYTE>(256, kUntouched), out)
+        EXPECT_EQ(std::vector<CK_BYTE>(kRsa2048Bytes, kUntouched), out)
             << "not even the raw RSA block reaches the caller";
         EXPECT_CKR(
             CKR_OPERATION_NOT_INITIALIZED,
-            p11()->C_Decrypt(s_, out.data(), 256, out.data(), &len)
+            p11()->C_Decrypt(s_, out.data(), kRsa2048Bytes, out.data(), &len)
         ) << "the failure ended the operation";
     }
     OaepMechanism m(CKM_SHA256, label);
@@ -241,56 +241,60 @@ TEST_F(rsa_oaep, a_bad_ciphertext_is_one_error_and_leaves_the_buffer_untouched)
 
 TEST_F(rsa_oaep, sizing_follows_the_two_call_rules)
 {
+    constexpr CK_ULONG kMsgLen = 20;
     OaepMechanism m;
-    std::vector<CK_BYTE> msg = pattern(20);
-    std::vector<CK_BYTE> buf(300, kUntouched);
+    std::vector<CK_BYTE> msg = pattern(kMsgLen);
+    std::vector<CK_BYTE> buf(kRsa2048Bytes + 1, kUntouched);
     ASSERT_CKR_OK(p11()->C_EncryptInit(s_, &m.mech, pair_.pub));
     CK_ULONG len = 0;
-    ASSERT_CKR_OK(p11()->C_Encrypt(s_, msg.data(), 20, nullptr, &len));
-    EXPECT_EQ(256u, len) << "a ciphertext is one modulus long";
-    len = 255;
-    EXPECT_CKR(CKR_BUFFER_TOO_SMALL, p11()->C_Encrypt(s_, msg.data(), 20, buf.data(), &len));
-    EXPECT_EQ(256u, len);
+    ASSERT_CKR_OK(p11()->C_Encrypt(s_, msg.data(), kMsgLen, nullptr, &len));
+    EXPECT_EQ(kRsa2048Bytes, len) << "a ciphertext is one modulus long";
+    len = kRsa2048Bytes - 1;
+    EXPECT_CKR(CKR_BUFFER_TOO_SMALL, p11()->C_Encrypt(s_, msg.data(), kMsgLen, buf.data(), &len));
+    EXPECT_EQ(kRsa2048Bytes, len);
     EXPECT_EQ(kUntouched, buf[0]) << "nothing written";
-    len = 300;
-    ASSERT_CKR_OK(p11()->C_Encrypt(s_, msg.data(), 20, buf.data(), &len))
+    len = static_cast<CK_ULONG>(buf.size());
+    ASSERT_CKR_OK(p11()->C_Encrypt(s_, msg.data(), kMsgLen, buf.data(), &len))
         << "the operation survived";
-    EXPECT_EQ(256u, len) << "a larger buffer gets the exact length";
-    EXPECT_EQ(kUntouched, buf[256]);
-    std::vector<CK_BYTE> ct(buf.begin(), buf.begin() + 256);
+    EXPECT_EQ(kRsa2048Bytes, len) << "a larger buffer gets the exact length";
+    EXPECT_EQ(kUntouched, buf[kRsa2048Bytes]);
+    std::vector<CK_BYTE> ct(buf.begin(), buf.begin() + kRsa2048Bytes);
 
     ASSERT_CKR_OK(p11()->C_DecryptInit(s_, &m.mech, pair_.priv));
     len = 0;
-    ASSERT_CKR_OK(p11()->C_Decrypt(s_, ct.data(), 256, nullptr, &len));
-    EXPECT_EQ(max_msg(2048, CKM_SHA256), len) << "a probe learns the longest message";
+    ASSERT_CKR_OK(p11()->C_Decrypt(s_, ct.data(), kRsa2048Bytes, nullptr, &len));
+    EXPECT_EQ(max_msg(kRsa2048Bits, CKM_SHA256), len) << "a probe learns the longest message";
     std::fill(buf.begin(), buf.end(), kUntouched);
-    len = 19;
-    EXPECT_CKR(CKR_BUFFER_TOO_SMALL, p11()->C_Decrypt(s_, ct.data(), 256, buf.data(), &len));
-    EXPECT_EQ(20u, len) << "a short buffer learns the exact length";
-    EXPECT_EQ(std::vector<CK_BYTE>(300, kUntouched), buf) << "nothing written";
-    len = 20;
-    ASSERT_CKR_OK(p11()->C_Decrypt(s_, ct.data(), 256, buf.data(), &len))
+    len = kMsgLen - 1;
+    EXPECT_CKR(
+        CKR_BUFFER_TOO_SMALL,
+        p11()->C_Decrypt(s_, ct.data(), kRsa2048Bytes, buf.data(), &len)
+    );
+    EXPECT_EQ(kMsgLen, len) << "a short buffer learns the exact length";
+    EXPECT_EQ(std::vector<CK_BYTE>(buf.size(), kUntouched), buf) << "nothing written";
+    len = kMsgLen;
+    ASSERT_CKR_OK(p11()->C_Decrypt(s_, ct.data(), kRsa2048Bytes, buf.data(), &len))
         << "the operation survived";
-    EXPECT_EQ(20u, len);
-    EXPECT_EQ(msg, std::vector<CK_BYTE>(buf.begin(), buf.begin() + 20));
-    EXPECT_EQ(kUntouched, buf[20]);
+    EXPECT_EQ(kMsgLen, len);
+    EXPECT_EQ(msg, std::vector<CK_BYTE>(buf.begin(), buf.begin() + kMsgLen));
+    EXPECT_EQ(kUntouched, buf[kMsgLen]);
     EXPECT_CKR(
         CKR_OPERATION_NOT_INITIALIZED,
-        p11()->C_Decrypt(s_, ct.data(), 256, buf.data(), &len)
+        p11()->C_Decrypt(s_, ct.data(), kRsa2048Bytes, buf.data(), &len)
     ) << "success ended it";
 }
 
 TEST_F(rsa_oaep, input_and_output_may_share_a_buffer)
 {
     OaepMechanism m;
-    std::vector<CK_BYTE> buf = pattern(256);
+    std::vector<CK_BYTE> buf = pattern(kRsa2048Bytes);
     std::vector<CK_BYTE> msg(buf.begin(), buf.begin() + 40);
-    CK_ULONG len = 256;
+    CK_ULONG len = kRsa2048Bytes;
     ASSERT_CKR_OK(p11()->C_EncryptInit(s_, &m.mech, pair_.pub));
     ASSERT_CKR_OK(p11()->C_Encrypt(s_, buf.data(), 40, buf.data(), &len));
-    ASSERT_EQ(256u, len);
+    ASSERT_EQ(kRsa2048Bytes, len);
     ASSERT_CKR_OK(p11()->C_DecryptInit(s_, &m.mech, pair_.priv));
-    ASSERT_CKR_OK(p11()->C_Decrypt(s_, buf.data(), 256, buf.data(), &len));
+    ASSERT_CKR_OK(p11()->C_Decrypt(s_, buf.data(), kRsa2048Bytes, buf.data(), &len));
     ASSERT_EQ(40u, len);
     EXPECT_EQ(msg, std::vector<CK_BYTE>(buf.begin(), buf.begin() + 40));
 }
@@ -299,7 +303,7 @@ TEST_F(rsa_oaep, oaep_is_one_shot_only)
 {
     OaepMechanism m;
     CK_BYTE in[16] = {};
-    CK_BYTE out[256];
+    CK_BYTE out[kRsa2048Bytes];
     CK_ULONG len = sizeof(out);
     ASSERT_CKR_OK(p11()->C_EncryptInit(s_, &m.mech, pair_.pub));
     EXPECT_CKR(CKR_FUNCTION_NOT_SUPPORTED, p11()->C_EncryptUpdate(s_, in, 16, out, &len))
@@ -318,7 +322,7 @@ TEST_F(rsa_oaep, usage_and_key_rules)
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_EncryptInit(s_, &m.mech, pair_.priv))
         << "a private key does not encrypt";
     UnwrappedPair sign;
-    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(2048), CKK_RSA, CKA_SIGN, &sign));
+    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(kRsa2048Bits), CKK_RSA, CKA_SIGN, &sign));
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_DecryptInit(s_, &m.mech, sign.priv))
         << "a signing key does not decrypt";
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_EncryptInit(s_, &m.mech, sign.pub));
@@ -394,16 +398,18 @@ TEST_F(rsa_oaep, every_way_an_operation_ends_gives_its_device_keys_back)
         { "probe, then a refused update",
           [&] {
               ASSERT_CKR_OK(p11()->C_DecryptInit(s_, &m.mech, pair_.priv));
-              ASSERT_CKR_OK(p11()->C_Decrypt(s_, ct.data(), 256, nullptr, &len));
+              ASSERT_CKR_OK(p11()->C_Decrypt(s_, ct.data(), kRsa2048Bytes, nullptr, &len));
               ASSERT_CKR(
                   CKR_OPERATION_ACTIVE,
-                  p11()->C_DecryptUpdate(s_, ct.data(), 256, nullptr, &len)
+                  p11()->C_DecryptUpdate(s_, ct.data(), kRsa2048Bytes, nullptr, &len)
               );
           } },
     };
     PrivateTemplate t(CKK_RSA, CKA_DECRYPT, CK_FALSE, "leak-gate", CK_FALSE);
     CK_OBJECT_HANDLE fresh_key = CK_INVALID_HANDLE;
-    ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(2048)), t.attrs, &fresh_key));
+    ASSERT_CKR_OK(
+        unwrap_with_template(s_, priv_, blob_of(host_rsa(kRsa2048Bits)), t.attrs, &fresh_key)
+    );
     std::vector<CK_BYTE> fresh_out;
     auto fresh = [&] { return crypt_oneshot(s_, false, &m.mech, fresh_key, ct, fresh_out); };
     ASSERT_NO_FATAL_FAILURE(leak_gate(s_, paths, fresh));

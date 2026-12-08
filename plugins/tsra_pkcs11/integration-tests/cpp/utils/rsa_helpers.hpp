@@ -25,6 +25,14 @@
 /// The RSA sizes the device unwraps.
 constexpr size_t kRsaSizes[] = { 2048, 3072, 4096 };
 
+/// The size most tests use, and its modulus length, which every signature and
+/// ciphertext of the key has.
+constexpr size_t kRsa2048Bits = kRsaSizes[0];
+constexpr CK_ULONG kRsa2048Bytes = kRsa2048Bits / 8;
+
+/// A fill byte a test checks the module left alone.
+constexpr CK_BYTE kUntouched = 0xEE;
+
 /// A host RSA key of `bits`, made on first use and kept for the process.
 inline EVP_PKEY *host_rsa(size_t bits)
 {

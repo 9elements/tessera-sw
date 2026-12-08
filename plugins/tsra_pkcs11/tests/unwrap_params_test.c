@@ -1444,10 +1444,10 @@ static void sha1(const CK_BYTE *in, CK_ULONG len, CK_BYTE *out)
 static void test_private_build(void)
 {
     printf("== unwrap_private_build ==\n");
-    static const CK_ULONG k2048 = 256; /* the modulus bytes of the RSA-2048 SPKI below */
+    CK_BYTE n[2048 / CHAR_BIT]; /* the modulus of the RSA-2048 SPKI below */
+    const CK_ULONG k2048 = sizeof(n);
     CK_BYTE spki[SPKI_MAX];
     size_t spki_len = rsa_spki(spki, k2048, 2);
-    CK_BYTE n[256];
     memset(n, N_BYTE, sizeof(n));
     CK_BYTE id[TSRA_PKCS11_SHA1_DIGEST_LEN];
     sha1(n, sizeof(n), id);
@@ -1562,7 +1562,7 @@ static void test_private_build(void)
     );
 
     /* EC: the point from an SPKI the EC encoder writes. */
-    CK_BYTE point[1 + (2 * 32)];
+    CK_BYTE point[1 + (2 * (EC_P256_BITS / CHAR_BIT))]; /* uncompressed: 0x04, x, y */
     memset(point, 0x11, sizeof(point));
     point[0] = EC_POINT_UNCOMPRESSED;
     CK_BYTE ec_spki[EC_SPKI_DER_MAX];
@@ -1576,7 +1576,7 @@ static void test_private_build(void)
     );
     CK_BYTE point_id[TSRA_PKCS11_SHA1_DIGEST_LEN];
     sha1(point, sizeof(point), point_id);
-    CK_BYTE der_point[2 + sizeof(point)] = { 0x04, (CK_BYTE)sizeof(point) };
+    CK_BYTE der_point[2 + sizeof(point)] = { TAG_OCTET_STRING, (CK_BYTE)sizeof(point) };
     memcpy(der_point + 2, point, sizeof(point));
     tsra_pkcs11_private_target et = { CKK_EC, 0, TSRA_PKCS11_CURVE_P256, CKA_DERIVE, CK_FALSE };
     CK_ATTRIBUTE ec[] = { EC_PRIV, ATTR(CKA_DERIVE, g_true), ATTR(CKA_EC_PARAMS, g_p256) };

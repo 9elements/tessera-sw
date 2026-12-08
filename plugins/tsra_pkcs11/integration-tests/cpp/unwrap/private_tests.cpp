@@ -117,7 +117,7 @@ TEST_F(private_unwrap, every_curve_unwraps_with_its_companion)
 TEST_F(private_unwrap, both_objects_carry_the_attributes_of_an_imported_key)
 {
     UnwrappedPair pair;
-    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(2048), CKK_RSA, CKA_DECRYPT, &pair));
+    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(kRsa2048Bits), CKK_RSA, CKA_DECRYPT, &pair));
     for (const auto &f : std::vector<std::pair<CK_ATTRIBUTE_TYPE, CK_BBOOL>>{
              { CKA_PRIVATE, CK_TRUE },
              { CKA_SENSITIVE, CK_TRUE },
@@ -184,7 +184,7 @@ TEST_F(private_unwrap, the_template_names_the_id_label_and_token_of_both)
         { CKA_LABEL, const_cast<char *>(label), sizeof(label) - 1 },
     };
     CK_OBJECT_HANDLE priv = CK_INVALID_HANDLE;
-    ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(2048)), tmpl, &priv));
+    ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(kRsa2048Bits)), tmpl, &priv));
     std::vector<CK_OBJECT_HANDLE> found;
     ASSERT_NO_FATAL_FAILURE(
         find_by_id(s_, CKO_PUBLIC_KEY, std::vector<CK_BYTE>(id, id + sizeof(id)), label, &found)
@@ -200,7 +200,7 @@ TEST_F(private_unwrap, the_template_names_the_id_label_and_token_of_both)
 
 TEST_F(private_unwrap, template_rules)
 {
-    host::Bytes rsa_blob = blob_of(host_rsa(2048));
+    host::Bytes rsa_blob = blob_of(host_rsa(kRsa2048Bits));
     host::Pkey p384 = host::ec_generate("P-384");
     host::Bytes ec_blob = blob_of(p384.get());
     CK_OBJECT_CLASS cls_priv = CKO_PRIVATE_KEY;
@@ -209,7 +209,7 @@ TEST_F(private_unwrap, template_rules)
     CK_KEY_TYPE aes = CKK_AES;
     CK_BBOOL yes = CK_TRUE;
     CK_BBOOL no = CK_FALSE;
-    CK_BYTE modulus[256] = { 0x80 };
+    CK_BYTE modulus[kRsa2048Bytes] = { 0x80 };
     CK_BYTE exponent[] = { 0x01, 0x00, 0x01 };
     std::vector<CK_BYTE> p256 = ec_curves()[0].params;
     std::vector<CK_BYTE> p384_params = ec_curves()[1].params;
@@ -357,13 +357,13 @@ TEST_F(private_unwrap, a_blob_of_no_key_length_is_refused_without_the_device)
 {
     PrivateTemplate rsa(CKK_RSA, CKA_SIGN, CK_FALSE, "len");
     PrivateTemplate ec(CKK_EC, CKA_SIGN, CK_FALSE, "len");
-    host::Bytes good = blob_of(host_rsa(2048));
+    host::Bytes good = blob_of(host_rsa(kRsa2048Bits));
     host::Pkey p256 = host::ec_generate("P-256");
     host::Bytes ec_good = blob_of(p256.get());
     CK_OBJECT_HANDLE obj = CK_INVALID_HANDLE;
     for (const host::Bytes &b : { host::Bytes(good.begin(), good.end() - 1),
                                   host::Bytes(good.begin(), good.begin() + kOaepBlock),
-                                  host::Bytes(good.begin(), good.begin() + kOaepBlock + 16),
+                                  host::Bytes(good.begin(), good.begin() + kOaepBlock + kKwpMinLen),
                                   host::Bytes() })
     {
         EXPECT_CKR(CKR_WRAPPED_KEY_LEN_RANGE, unwrap_with_template(s_, priv_, b, rsa.attrs, &obj))
@@ -378,7 +378,7 @@ TEST_F(private_unwrap, a_blob_of_no_key_length_is_refused_without_the_device)
 
 TEST_F(private_unwrap, a_bad_blob_is_one_error_and_no_object)
 {
-    EVP_PKEY *key = host_rsa(2048);
+    EVP_PKEY *key = host_rsa(kRsa2048Bits);
     host::Bytes pkcs8 = host::pkcs8(key);
     host::Bytes good = host::rsa_aes_key_wrap(host_pub_.get(), "SHA256", pkcs8);
     host::Bytes in_oaep = good;
@@ -431,7 +431,7 @@ TEST_F(private_unwrap, a_bad_blob_is_one_error_and_no_object)
 TEST_F(private_unwrap, usage_flags_stay_as_unwrapped)
 {
     UnwrappedPair pair;
-    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(2048), CKK_RSA, CKA_SIGN, &pair));
+    ASSERT_NO_FATAL_FAILURE(unwrap_pair(host_rsa(kRsa2048Bits), CKK_RSA, CKA_SIGN, &pair));
     CK_BBOOL yes = CK_TRUE;
     CK_BBOOL no = CK_FALSE;
     CK_ATTRIBUTE off = { CKA_SIGN, &no, sizeof(no) };
@@ -454,12 +454,13 @@ TEST_F(private_unwrap, a_token_pair_needs_a_read_write_session)
     CK_OBJECT_HANDLE obj = CK_INVALID_HANDLE;
     EXPECT_CKR(
         CKR_SESSION_READ_ONLY,
-        unwrap_with_template(ro, priv_, blob_of(host_rsa(2048)), t.attrs, &obj)
+        unwrap_with_template(ro, priv_, blob_of(host_rsa(kRsa2048Bits)), t.attrs, &obj)
     );
     EXPECT_EQ(CK_INVALID_HANDLE, obj);
     PrivateTemplate session(CKK_RSA, CKA_SIGN, CK_FALSE, "ro");
-    EXPECT_CKR_OK(unwrap_with_template(ro, priv_, blob_of(host_rsa(2048)), session.attrs, &obj))
-        << "a session pair unwraps in a read-only session";
+    EXPECT_CKR_OK(
+        unwrap_with_template(ro, priv_, blob_of(host_rsa(kRsa2048Bits)), session.attrs, &obj)
+    ) << "a session pair unwraps in a read-only session";
     ASSERT_CKR_OK(p11()->C_CloseSession(ro));
 }
 
@@ -540,7 +541,7 @@ TEST_F(private_unwrap_persist, the_store_never_sees_the_private_key)
     std::vector<CK_BYTE> n;
     ASSERT_CKR_OK(get_bytes(s_, pub, CKA_MODULUS, n));
     host::Pkey host_pub = host::rsa_public(n, { 0x01, 0x00, 0x01 });
-    EVP_PKEY *key = host_rsa(2048);
+    EVP_PKEY *key = host_rsa(kRsa2048Bits);
     host::Bytes blob = host::rsa_aes_key_wrap(host_pub.get(), "SHA256", host::pkcs8(key));
     PrivateTemplate t(CKK_RSA, CKA_SIGN, CK_TRUE, "persist");
     CK_OBJECT_HANDLE obj = CK_INVALID_HANDLE;

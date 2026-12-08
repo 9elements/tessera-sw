@@ -791,7 +791,7 @@ static CK_RV cipher_init(
         op->hsm_key = (want == P11_OP_ENCRYPT) ? pub : priv;
         op->hsm_other = (want == P11_OP_ENCRYPT) ? priv : pub;
         op->oaep_hash = oaep.hash;
-        op->mod_len = bits / CHAR_BIT; /* the device's sizes are whole bytes */
+        op->mod_len = bits / CHAR_BIT; /* the unmask takes 2048, 3072 or 4096 bits only */
     }
     else
     {
