@@ -34,13 +34,7 @@ constexpr size_t kOaepFixed = 2;
 /// The longest message OAEP encrypts under a key of `bits` with `hash`.
 size_t max_msg(size_t bits, CK_MECHANISM_TYPE hash)
 {
-    return (bits / 8) - (2 * host::digest(hash_name(hash), {}).size()) - kOaepFixed;
-}
-
-/// The hash mechanism of an OpenSSL digest name.
-CK_MECHANISM_TYPE hash_of(const std::string &md)
-{
-    return (md == "SHA384") ? CKM_SHA384 : (md == "SHA512") ? CKM_SHA512 : CKM_SHA256;
+    return (bits / 8) - (2 * host::digest(md_name(hash), {}).size()) - kOaepFixed;
 }
 
 } // namespace
@@ -74,17 +68,17 @@ TEST_F(rsa_oaep, the_host_and_the_token_decrypt_each_other)
         {
             for (const host::Bytes &label : { host::Bytes(), host::Bytes{ 'l', 'a', 'b' } })
             {
-                SCOPED_TRACE(std::string(hash_name(hash)) + (label.empty() ? "" : " labelled"));
+                SCOPED_TRACE(std::string(md_name(hash)) + (label.empty() ? "" : " labelled"));
                 OaepMechanism m(hash, label);
                 std::vector<CK_BYTE> msg = pattern(max_msg(bits, hash));
-                host::Bytes ct = host::rsa_oaep_encrypt(key, hash_name(hash), msg, label);
+                host::Bytes ct = host::rsa_oaep_encrypt(key, md_name(hash), msg, label);
                 std::vector<CK_BYTE> back;
                 ASSERT_CKR_OK(crypt_oneshot(s_, false, &m.mech, pair.priv, ct, back));
                 EXPECT_EQ(msg, back) << "the token decrypts the host's ciphertext";
                 std::vector<CK_BYTE> token_ct;
                 ASSERT_CKR_OK(crypt_oneshot(s_, true, &m.mech, pair.pub, msg, token_ct));
                 EXPECT_EQ(bits / 8, token_ct.size()) << "a ciphertext is one modulus long";
-                EXPECT_EQ(msg, host::rsa_oaep_decrypt(key, hash_name(hash), token_ct, label))
+                EXPECT_EQ(msg, host::rsa_oaep_decrypt(key, md_name(hash), token_ct, label))
                     << "the host decrypts the token's ciphertext";
             }
         }
@@ -165,7 +159,7 @@ TEST_F(rsa_oaep, length_rules)
 {
     for (CK_MECHANISM_TYPE hash : { CKM_SHA256, CKM_SHA512 })
     {
-        SCOPED_TRACE(hash_name(hash));
+        SCOPED_TRACE(md_name(hash));
         OaepMechanism m(hash);
         std::vector<CK_BYTE> out;
         std::vector<CK_BYTE> longest = pattern(max_msg(kRsa2048Bits, hash));

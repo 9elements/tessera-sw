@@ -14,6 +14,7 @@
 /// matrix is in tests/rsa_params_test.c.
 
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -29,26 +30,39 @@
 namespace
 {
 
-/// A PKCS#1 v1.5 mechanism and its hash.
-struct Pkcs1
+/// A signing mechanism and the hash it signs with.
+struct HashMech
 {
     CK_MECHANISM_TYPE mech;
     CK_MECHANISM_TYPE hash;
 };
 
-constexpr Pkcs1 kPkcs1[] = {
+constexpr HashMech kPkcs1[] = {
     { CKM_SHA1_RSA_PKCS, CKM_SHA_1 },
     { CKM_SHA256_RSA_PKCS, CKM_SHA256 },
     { CKM_SHA384_RSA_PKCS, CKM_SHA384 },
     { CKM_SHA512_RSA_PKCS, CKM_SHA512 },
 };
 
-constexpr Pkcs1 kPss[] = {
+constexpr HashMech kPss[] = {
     { CKM_SHA1_RSA_PKCS_PSS, CKM_SHA_1 },
     { CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256 },
     { CKM_SHA384_RSA_PKCS_PSS, CKM_SHA384 },
     { CKM_SHA512_RSA_PKCS_PSS, CKM_SHA512 },
 };
+
+/// The mechanism of `table` that signs with `hash`; any other hash throws.
+template <size_t N> CK_MECHANISM_TYPE mech_of(const HashMech (&table)[N], CK_MECHANISM_TYPE hash)
+{
+    for (const HashMech &p : table)
+    {
+        if (p.hash == hash)
+        {
+            return p.mech;
+        }
+    }
+    throw std::invalid_argument("mech_of: no mechanism signs with hash " + std::to_string(hash));
+}
 
 /// The bytes PSS and OAEP add to the hash lengths: the trailer and the
 /// separator (RFC 8017).
@@ -122,7 +136,7 @@ CK_RV verify_with(
 /// The hash length of a hash mechanism.
 CK_ULONG h_len(CK_MECHANISM_TYPE hash)
 {
-    return static_cast<CK_ULONG>(host::digest(hash_name(hash), {}).size());
+    return static_cast<CK_ULONG>(host::digest(md_name(hash), {}).size());
 }
 
 } // namespace
@@ -160,9 +174,7 @@ TEST_F(rsa_sign, pkcs1_signatures_match_the_nist_vectors)
             ASSERT_NO_FATAL_FAILURE(unwrap_pair(key.get(), CKK_RSA, CKA_SIGN, &pair));
             loaded = v.key;
         }
-        CK_MECHANISM_TYPE mech = (std::string(v.md) == "SHA384")   ? CKM_SHA384_RSA_PKCS
-                                 : (std::string(v.md) == "SHA512") ? CKM_SHA512_RSA_PKCS
-                                                                   : CKM_SHA256_RSA_PKCS;
+        CK_MECHANISM_TYPE mech = mech_of(kPkcs1, hash_of(v.md));
         std::vector<CK_BYTE> sig;
         ASSERT_CKR_OK(sign_oneshot(s_, mech, pair.priv, vectors::hex(v.msg), sig));
         EXPECT_EQ(vectors::hex(v.sig), sig) << "PKCS#1 v1.5 is deterministic";
@@ -179,10 +191,8 @@ TEST_F(rsa_sign, the_nist_pss_signatures_verify)
     for (const vectors::RsaSigVector &v : vectors::kRsaPssNist)
     {
         SCOPED_TRACE(v.md);
-        CK_MECHANISM_TYPE hash = (std::string(v.md) == "SHA384") ? CKM_SHA384 : CKM_SHA256;
-        CK_MECHANISM_TYPE mech =
-            (hash == CKM_SHA384) ? CKM_SHA384_RSA_PKCS_PSS : CKM_SHA256_RSA_PKCS_PSS;
-        PssMechanism m(mech, hash, h_len(hash));
+        CK_MECHANISM_TYPE hash = hash_of(v.md);
+        PssMechanism m(mech_of(kPss, hash), hash, h_len(hash));
         EXPECT_CKR_OK(verify_with(s_, &m.mech, pair.pub, vectors::hex(v.msg), vectors::hex(v.sig)));
         std::vector<CK_BYTE> wrong = vectors::hex(v.sig);
         wrong[wrong.size() / 2] ^= 0x01;
@@ -201,28 +211,28 @@ TEST_F(rsa_sign, every_size_and_hash_agrees_with_the_host)
         EVP_PKEY *key = host_rsa(bits);
         UnwrappedPair pair;
         ASSERT_NO_FATAL_FAILURE(unwrap_pair(key, CKK_RSA, CKA_SIGN, &pair));
-        for (const Pkcs1 &p : kPkcs1)
+        for (const HashMech &p : kPkcs1)
         {
-            SCOPED_TRACE(hash_name(p.hash));
+            SCOPED_TRACE(md_name(p.hash));
             std::vector<CK_BYTE> sig;
             ASSERT_CKR_OK(sign_oneshot(s_, p.mech, pair.priv, msg_, sig));
             EXPECT_EQ(bits / 8, sig.size()) << "a signature is one modulus long";
-            EXPECT_EQ(host::rsa_sign(key, hash_name(p.hash), RSA_PKCS1_PADDING, msg_), sig)
+            EXPECT_EQ(host::rsa_sign(key, md_name(p.hash), RSA_PKCS1_PADDING, msg_), sig)
                 << "bit-exact against the host";
             EXPECT_CKR_OK(verify_oneshot(s_, p.mech, pair.pub, msg_, sig));
         }
-        for (const Pkcs1 &p : kPss)
+        for (const HashMech &p : kPss)
         {
-            SCOPED_TRACE(hash_name(p.hash));
+            SCOPED_TRACE(md_name(p.hash));
             int salt = static_cast<int>(h_len(p.hash));
             PssMechanism m(p.mech, p.hash, static_cast<CK_ULONG>(salt));
             std::vector<CK_BYTE> sig;
             ASSERT_CKR_OK(sign_with(s_, &m.mech, pair.priv, msg_, sig));
             EXPECT_TRUE(
-                host::rsa_verify(key, hash_name(p.hash), RSA_PKCS1_PSS_PADDING, msg_, sig, salt)
+                host::rsa_verify(key, md_name(p.hash), RSA_PKCS1_PSS_PADDING, msg_, sig, salt)
             ) << "the host verifies the token's PSS signature";
             std::vector<CK_BYTE> host_sig =
-                host::rsa_sign(key, hash_name(p.hash), RSA_PKCS1_PSS_PADDING, msg_, salt);
+                host::rsa_sign(key, md_name(p.hash), RSA_PKCS1_PSS_PADDING, msg_, salt);
             EXPECT_CKR_OK(verify_with(s_, &m.mech, pair.pub, msg_, host_sig))
                 << "the token verifies the host's";
         }
@@ -232,9 +242,9 @@ TEST_F(rsa_sign, every_size_and_hash_agrees_with_the_host)
 TEST_F(rsa_sign, pss_takes_salts_up_to_the_longest_the_key_allows)
 {
     EVP_PKEY *key = host_rsa(kRsa2048Bits);
-    for (const Pkcs1 &p : kPss)
+    for (const HashMech &p : kPss)
     {
-        SCOPED_TRACE(hash_name(p.hash));
+        SCOPED_TRACE(md_name(p.hash));
         CK_ULONG longest = max_salt(kRsa2048Bits, h_len(p.hash));
         for (CK_ULONG salt : { CK_ULONG{ 0 }, CK_ULONG{ 1 }, longest })
         {
@@ -244,7 +254,7 @@ TEST_F(rsa_sign, pss_takes_salts_up_to_the_longest_the_key_allows)
             ASSERT_CKR_OK(sign_with(s_, &m.mech, pair_.priv, msg_, sig));
             EXPECT_TRUE(host::rsa_verify(
                 key,
-                hash_name(p.hash),
+                md_name(p.hash),
                 RSA_PKCS1_PSS_PADDING,
                 msg_,
                 sig,
@@ -268,21 +278,21 @@ TEST_F(rsa_sign, pre_hashed_pss_signs_one_hash)
     EVP_PKEY *key = host_rsa(kRsa2048Bits);
     for (CK_MECHANISM_TYPE hash : { CKM_SHA_1, CKM_SHA256, CKM_SHA384, CKM_SHA512 })
     {
-        SCOPED_TRACE(hash_name(hash));
+        SCOPED_TRACE(md_name(hash));
         int salt = static_cast<int>(h_len(hash));
         PssMechanism m(CKM_RSA_PKCS_PSS, hash, static_cast<CK_ULONG>(salt));
-        host::Bytes dgst = host::digest(hash_name(hash), msg_);
+        host::Bytes dgst = host::digest(md_name(hash), msg_);
         std::vector<CK_BYTE> sig;
         ASSERT_CKR_OK(sign_with(s_, &m.mech, pair_.priv, dgst, sig));
-        EXPECT_TRUE(host::rsa_pss_verify_digest(key, hash_name(hash), dgst, sig, salt));
-        EXPECT_TRUE(host::rsa_verify(key, hash_name(hash), RSA_PKCS1_PSS_PADDING, msg_, sig, salt))
+        EXPECT_TRUE(host::rsa_pss_verify_digest(key, md_name(hash), dgst, sig, salt));
+        EXPECT_TRUE(host::rsa_verify(key, md_name(hash), RSA_PKCS1_PSS_PADDING, msg_, sig, salt))
             << "the same signature as the hashing mechanism makes";
         EXPECT_CKR_OK(verify_with(
             s_,
             &m.mech,
             pair_.pub,
             dgst,
-            host::rsa_pss_sign_digest(key, hash_name(hash), dgst, salt)
+            host::rsa_pss_sign_digest(key, md_name(hash), dgst, salt)
         ));
 
         host::Bytes longer = dgst;
@@ -359,9 +369,9 @@ TEST_F(rsa_sign, mechanism_and_parameter_rules)
 
 TEST_F(rsa_sign, multi_part_matches_one_shot)
 {
-    for (const Pkcs1 &p : kPkcs1)
+    for (const HashMech &p : kPkcs1)
     {
-        SCOPED_TRACE(hash_name(p.hash));
+        SCOPED_TRACE(md_name(p.hash));
         std::vector<CK_BYTE> one;
         ASSERT_CKR_OK(sign_oneshot(s_, p.mech, pair_.priv, msg_, one));
         for (size_t chunk : { 1, 7, 64, 100 })
@@ -373,9 +383,9 @@ TEST_F(rsa_sign, multi_part_matches_one_shot)
         }
     }
     EVP_PKEY *key = host_rsa(kRsa2048Bits);
-    for (const Pkcs1 &p : kPss)
+    for (const HashMech &p : kPss)
     {
-        SCOPED_TRACE(hash_name(p.hash));
+        SCOPED_TRACE(md_name(p.hash));
         int salt = static_cast<int>(h_len(p.hash));
         PssMechanism m(p.mech, p.hash, static_cast<CK_ULONG>(salt));
         CK_BYTE sig[kRsa2048Bytes];
@@ -385,8 +395,7 @@ TEST_F(rsa_sign, multi_part_matches_one_shot)
         ASSERT_CKR_OK(p11()->C_SignUpdate(s_, msg_.data() + 40, 60));
         ASSERT_CKR_OK(p11()->C_SignFinal(s_, sig, &len));
         std::vector<CK_BYTE> parts(sig, sig + len);
-        EXPECT_TRUE(
-            host::rsa_verify(key, hash_name(p.hash), RSA_PKCS1_PSS_PADDING, msg_, parts, salt)
+        EXPECT_TRUE(host::rsa_verify(key, md_name(p.hash), RSA_PKCS1_PSS_PADDING, msg_, parts, salt)
         );
         ASSERT_CKR_OK(p11()->C_VerifyInit(s_, &m.mech, pair_.pub));
         ASSERT_CKR_OK(p11()->C_VerifyUpdate(s_, msg_.data(), 13));

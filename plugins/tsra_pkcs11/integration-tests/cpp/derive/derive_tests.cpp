@@ -78,20 +78,6 @@ host::Bytes device_ikm(const host::Bytes &z)
     return out;
 }
 
-/// The OpenSSL name of an HKDF PRF.
-const char *prf_name(CK_MECHANISM_TYPE prf)
-{
-    switch (prf)
-    {
-    case CKM_SHA384:
-        return "SHA384";
-    case CKM_SHA512:
-        return "SHA512";
-    default:
-        return "SHA256";
-    }
-}
-
 /// CK_ECDH1_DERIVE_PARAMS with CKD_NULL around a copy of `point` (raw or DER),
 /// so a temporary argument is safe.
 struct EcdhMechanism
@@ -363,7 +349,7 @@ TEST_F(derive, hkdf_sweep_matches_the_host_in_device_byte_order)
             for (size_t info_len : info_lens)
             {
                 SCOPED_TRACE(
-                    std::string(prf_name(prf)) + ", " + salt.what + ", info " +
+                    std::string(md_name(prf)) + ", " + salt.what + ", info " +
                     std::to_string(info_len)
                 );
                 host::Bytes info(info_len);
@@ -375,7 +361,7 @@ TEST_F(derive, hkdf_sweep_matches_the_host_in_device_byte_order)
                 CK_ULONG len = AES256_KEY_BYTES;
                 CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
                 ASSERT_CKR_OK(derive_key(&m.mech, secret, aes_template(&len, &g_no), &key));
-                host::Bytes k = host::hkdf(prf_name(prf), device_ikm(z), salt.bytes, info, len);
+                host::Bytes k = host::hkdf(md_name(prf), device_ikm(z), salt.bytes, info, len);
                 std::vector<CK_BYTE> ct = cbc_on_token(s_, key);
                 ASSERT_FALSE(ct.empty());
                 EXPECT_EQ(cbc_on_host(k), ct) << "the token's HKDF equals RFC 5869 on the host";

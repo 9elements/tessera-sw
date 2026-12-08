@@ -15,6 +15,7 @@
 #include <cstring>
 #include <gtest/gtest.h>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -45,35 +46,34 @@ inline EVP_PKEY *host_rsa(size_t bits)
     return k.get();
 }
 
-/// The OpenSSL name of a hash mechanism (CKM_SHA_1 ... CKM_SHA512).
-inline const char *hash_name(CK_MECHANISM_TYPE hash)
+/// The hash mechanism of an OpenSSL digest name; any other name throws.
+inline CK_MECHANISM_TYPE hash_of(const std::string &md)
 {
-    switch (hash)
+    for (CK_MECHANISM_TYPE hash : { CKM_SHA_1, CKM_SHA256, CKM_SHA384, CKM_SHA512 })
     {
-    case CKM_SHA_1:
-        return "SHA1";
-    case CKM_SHA384:
-        return "SHA384";
-    case CKM_SHA512:
-        return "SHA512";
-    default:
-        return "SHA256";
+        if (md == md_name(hash))
+        {
+            return hash;
+        }
     }
+    throw std::invalid_argument("hash_of: not a digest name: " + md);
 }
 
-/// The MGF1 of a hash mechanism.
+/// The MGF1 of a hash mechanism; any other mechanism throws.
 inline CK_RSA_PKCS_MGF_TYPE mgf1_of(CK_MECHANISM_TYPE hash)
 {
     switch (hash)
     {
     case CKM_SHA_1:
         return CKG_MGF1_SHA1;
+    case CKM_SHA256:
+        return CKG_MGF1_SHA256;
     case CKM_SHA384:
         return CKG_MGF1_SHA384;
     case CKM_SHA512:
         return CKG_MGF1_SHA512;
     default:
-        return CKG_MGF1_SHA256;
+        throw std::invalid_argument("mgf1_of: not a hash mechanism: " + std::to_string(hash));
     }
 }
 
