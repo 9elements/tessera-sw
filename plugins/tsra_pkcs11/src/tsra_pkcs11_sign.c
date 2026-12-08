@@ -14,6 +14,7 @@
  * here (mac_verify) rather than in the SDK.
  */
 
+#include "tsra_pkcs11_derive_params.h"
 #include "tsra_pkcs11_digest.h"
 #include "tsra_pkcs11_ec_template.h"
 #include "tsra_pkcs11_internal.h"
@@ -51,35 +52,6 @@ void tsra_pkcs11_sign_op_free(void *op_ctx)
     tsra_pkcs11_key_release(op->hsm_key);
     tsra_pkcs11_key_release(op->hsm_other);
     free(op);
-}
-
-/* The HMAC key types: the device kind to unmask a key as, and the tag length,
- * which is the hash length (api/lib HsmHmacKey::validate_props makes the key
- * as long as the hash). */
-typedef struct
-{
-    CK_KEY_TYPE key_type;
-    tsra_pkcs11_key_kind_t kind;
-    CK_ULONG tag_len;
-} hmac_info;
-
-static const hmac_info HMAC_KEYS[] = {
-    { CKK_SHA256_HMAC, TSRA_PKCS11_KIND_HMAC_SHA256, TSRA_PKCS11_SHA256_DIGEST_LEN },
-    { CKK_SHA384_HMAC, TSRA_PKCS11_KIND_HMAC_SHA384, TSRA_PKCS11_SHA384_DIGEST_LEN },
-    { CKK_SHA512_HMAC, TSRA_PKCS11_KIND_HMAC_SHA512, TSRA_PKCS11_SHA512_DIGEST_LEN },
-};
-
-/* The HMAC_KEYS row of `kt`, or NULL for a key type that is not HMAC. */
-static const hmac_info *find_hmac(CK_KEY_TYPE kt)
-{
-    for (size_t i = 0; i < (sizeof(HMAC_KEYS) / sizeof(HMAC_KEYS[0])); i++)
-    {
-        if (HMAC_KEYS[i].key_type == kt)
-        {
-            return &HMAC_KEYS[i];
-        }
-    }
-    return NULL;
 }
 
 /* The mechanism and direction check_key decides on. */
@@ -138,7 +110,7 @@ static CK_RV check_key(void *cctx, tsra_pkcs11_objstore_reader read, void *rctx)
         return CKR_KEY_TYPE_INCONSISTENT;
     }
     CK_OBJECT_CLASS want = sign ? CKO_PRIVATE_KEY : CKO_PUBLIC_KEY;
-    if (find_hmac(kt) != NULL)
+    if (tsra_pkcs11_hmac_policy(kt) != NULL)
     {
         want = CKO_SECRET_KEY; /* one key for both directions */
     }
@@ -208,13 +180,13 @@ static CK_RV bind_key(
     case CKK_SHA256_HMAC:
     case CKK_SHA384_HMAC:
     case CKK_SHA512_HMAC: {
-        const hmac_info *h = find_hmac(op->sm->key_type);
+        const tsra_pkcs11_keygen_policy *h = tsra_pkcs11_hmac_policy(op->sm->key_type);
         if (h == NULL)
         {
-            return CKR_KEY_TYPE_INCONSISTENT; /* defensive: HMAC_KEYS lists all three */
+            return CKR_KEY_TYPE_INCONSISTENT; /* defensive: the policy lists all three */
         }
         op->mac = true;
-        op->sig_len = h->tag_len;
+        op->sig_len = h->value_lens[0]; /* the key, its hash and the tag are as long */
         return tsra_pkcs11_key_hmac_unmask(hsm_session, h->kind, body, body_len, &op->hsm_key);
     }
     default:
