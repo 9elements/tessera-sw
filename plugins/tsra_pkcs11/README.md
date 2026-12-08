@@ -113,7 +113,8 @@ the spec requires). Implemented so far:
 
 - **`C_Encrypt` / `C_Decrypt` with `CKM_RSA_PKCS_OAEP`**: one-shot, as
   PKCS#11 defines it (`C_EncryptUpdate` and the other multi-part calls return
-  `CKR_FUNCTION_NOT_SUPPORTED`). The public key of an unwrapped decrypting key
+  `CKR_FUNCTION_NOT_SUPPORTED`, or `CKR_OPERATION_ACTIVE` after a one-shot
+  size query). The public key of an unwrapped decrypting key
   encrypts, its private key decrypts. `CK_RSA_PKCS_OAEP_PARAMS` names SHA-256,
   SHA-384 or SHA-512 with MGF1 of the same hash and `CKZ_DATA_SPECIFIED`; a
   label is honoured (see Deviations). A message is at most k - 2hLen - 2
@@ -380,7 +381,7 @@ the spec requires). Implemented so far:
   An HSM usually removes the padding inside the device, in constant time.
 - **OAEP encryption with a label leaks the label.** The SDK copies a
   non-empty label for OpenSSL and never frees the copy, so every encryption
-  with a label loses the label's length in memory until the SDK frees it.
+  with a label loses the label's length in memory for the life of the process.
   The module answers size queries without the SDK, so they lose nothing;
   neither does encryption without a label. The functional tests under ASan
   suppress this one leak (`tests/lsan.supp`).
@@ -720,7 +721,8 @@ families, one-shot CBC, GCM and XTS round trips, EC key pairs on every curve
 and ECDSA with every mechanism, each signature verified by the host oracle,
 RSA and EC private keys of every size and curve unwrapped from host keys with
 their companion public keys, RSA signatures (PKCS#1 v1.5 bit-exact against the
-host and the NIST vectors, PSS both ways with every salt length) and OAEP
+host and the NIST vectors, PSS both ways with salts of 0, 1 and the longest
+the key allows) and OAEP
 both ways with and without a label,
 the two-call sizing discipline, the operation state machine and init
 precedence, an init path for every advertised mechanism, attribute changes
@@ -729,9 +731,10 @@ across every event that ends the device session, the unwrapping key pair and
 `C_UnwrapKey`, known-answer tests on keys unwrapped from published vectors
 (NIST CAVP AES-CBC and AES-XTS; the Project Wycheproof AES-CBC-PKCS#7,
 AES-GCM and AES key wrap sets, invalid vectors included; the Wycheproof
-RSA-OAEP decryption sets of the SHA-2 hashes, whose keys reach the token by
-unwrap; its RSA signature sets carry public keys only, which the token cannot
-import, so they are not used), `C_DeriveKey` from
+RSA-OAEP decryption sets with SHA-256, SHA-384 or SHA-512 and MGF1 of the
+same hash, whose keys reach the token by unwrap; its PSS and signature
+verification sets carry public keys only, which the token cannot import, and
+its PKCS#1 v1.5 signing sets are not used), `C_DeriveKey` from
 a token EC key and a host peer through ECDH and HKDF into AES-CBC keys,
 recomputed by the host oracle (with the HKDF input in the device's byte
 order), and into HMAC keys (their type, length and existence), with the

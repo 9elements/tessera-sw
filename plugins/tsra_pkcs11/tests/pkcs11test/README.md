@@ -149,7 +149,7 @@ of every one-block `C_EncryptUpdate`, while the SDK's CBC stream holds back the
 last full block until the final call (the spec allows that; the case joins the
 list once the SDK releases unpadded blocks at once), mechanisms this module
 does not implement
-(DES/3DES/AES-ECB, `CKM_RSA_PKCS`, MD5, HMAC, wrap/unwrap; pkcs11test 2cbe462
+(DES/3DES/AES-ECB, `CKM_RSA_PKCS`, MD5, HMAC, key wrapping; pkcs11test 2cbe462
 has no EC cases), RSA key pairs as the token does not make them (generated,
 or signing and decrypting at once),
 entry points that are stubs (`C_CopyObject`, `C_DigestKey`), key import

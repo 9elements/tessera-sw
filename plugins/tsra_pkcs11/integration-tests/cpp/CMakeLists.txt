@@ -121,7 +121,9 @@ add_custom_command(
         ${WYCHEPROOF_VECTORS}/rsa_oaep_2048_sha384_mgf1sha384_test.json
         ${WYCHEPROOF_VECTORS}/rsa_oaep_2048_sha512_mgf1sha512_test.json
         ${WYCHEPROOF_VECTORS}/rsa_oaep_3072_sha256_mgf1sha256_test.json
+        ${WYCHEPROOF_VECTORS}/rsa_oaep_3072_sha512_mgf1sha512_test.json
         ${WYCHEPROOF_VECTORS}/rsa_oaep_4096_sha256_mgf1sha256_test.json
+        ${WYCHEPROOF_VECTORS}/rsa_oaep_4096_sha512_mgf1sha512_test.json
     COMMENT "Converting the Wycheproof vectors"
     VERBATIM
 )

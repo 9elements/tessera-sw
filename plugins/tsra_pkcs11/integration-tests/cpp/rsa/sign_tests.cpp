@@ -7,7 +7,7 @@
 /// keys unwrapped from the host. PKCS#1 v1.5 signatures are deterministic, so
 /// they match host OpenSSL and the NIST vectors bit for bit; PSS signatures
 /// are randomised, so the host verifies the token's and the token the host's,
-/// with every salt length the key allows. Also: the pre-hashed CKM_RSA_PKCS_PSS
+/// with salts of 0, 1 and the longest the key allows. Also: the pre-hashed CKM_RSA_PKCS_PSS
 /// and its input length, the PSS parameter rules, multi-part against one-shot,
 /// sizing, the refusals of a verification, the usage and key rules, and that
 /// every way an operation ends gives its device keys back. The parameter
@@ -229,7 +229,7 @@ TEST_F(rsa_sign, every_size_and_hash_agrees_with_the_host)
     }
 }
 
-TEST_F(rsa_sign, pss_takes_every_salt_the_key_allows)
+TEST_F(rsa_sign, pss_takes_salts_up_to_the_longest_the_key_allows)
 {
     EVP_PKEY *key = host_rsa(kRsa2048Bits);
     for (const Pkcs1 &p : kPss)

@@ -191,9 +191,10 @@ and the result of the last hardware run.
   names, the firmware's import self-test passes, the RSA private key is the
   CRT kind, and the results match the emulator and the host (PKCS#1 v1.5
   bit-exact). A peer point with x = 0 is refused as on the simulator, or the
-  README deviation goes. No timing difference an attacker can use: the module
-  answers every failed decryption alike, but the SDK removes the padding on
-  the host, so the time it takes is the device's and the SDK's.
+  README deviation goes. The module's own code answers every failed
+  decryption alike; the timing difference the README deviation "OAEP
+  decryption is not constant-time" describes remains until the SDK decodes in
+  constant time, so record it rather than expect none.
 - Cases: `private_unwrap.*`, `rsa_sign.*`, `rsa_oaep.*`,
   `derive.wycheproof_shared_secrets_match_in_device_byte_order`.
 - Result: not run yet.

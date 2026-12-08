@@ -16,8 +16,9 @@ device takes: a 256-bit key, a 96-bit IV and a 128-bit tag. ECDH keeps the
 peer points the token must refuse and each curve's normal case as their
 control in ecdh_ecpoint.inc, and every valid vector with its private key,
 which reaches the token by unwrap, in ecdh_shared.inc. RSA-OAEP keeps the
-sets whose OAEP and MGF1 hash are one SHA-2 hash, the only form the device
-takes, each with the PKCS#8 private key its vectors decrypt with.
+sets whose OAEP hash is SHA-256, SHA-384 or SHA-512 with MGF1 of the same
+hash, the only form the device takes, each with the PKCS#8 private key its
+vectors decrypt with.
 """
 import json
 import os
@@ -105,16 +106,18 @@ def main():
          "ecdh_secp256r1/384r1/521r1_ecpoint_test.json, the valid vectors",
          "WycheproofEcdh", "kWycheproofEcdhShared", rows)
 
-    # One OAEP hash, MGF1 with the same hash: the sets the device takes.
+    # SHA-256, SHA-384 or SHA-512, MGF1 with the same hash: the sets the device takes.
     oaep_sets = (("rsa_oaep_2048_sha256_mgf1sha256_test.json", "SHA256"),
                  ("rsa_oaep_2048_sha384_mgf1sha384_test.json", "SHA384"),
                  ("rsa_oaep_2048_sha512_mgf1sha512_test.json", "SHA512"),
                  ("rsa_oaep_3072_sha256_mgf1sha256_test.json", "SHA256"),
-                 ("rsa_oaep_4096_sha256_mgf1sha256_test.json", "SHA256"))
+                 ("rsa_oaep_3072_sha512_mgf1sha512_test.json", "SHA512"),
+                 ("rsa_oaep_4096_sha256_mgf1sha256_test.json", "SHA256"),
+                 ("rsa_oaep_4096_sha512_mgf1sha512_test.json", "SHA512"))
     with open(os.path.join(out, "rsa_oaep.inc"), "w") as f:
         f.write("// GENERATED at build time by tools/gen_wycheproof.py from Project\n")
-        f.write("// Wycheproof (Apache-2.0) rsa_oaep_*_test.json, the SHA-2 sets with MGF1 of the\n")
-        f.write("// same hash. Not part of the repository.\n\n")
+        f.write("// Wycheproof (Apache-2.0) rsa_oaep_*_test.json, the SHA-256, SHA-384 and\n")
+        f.write("// SHA-512 sets with MGF1 of the same hash. Not part of the repository.\n\n")
         f.write("// clang-format off\n#pragma once\n\n#include \"vectors/wycheproof.hpp\"\n\n")
         f.write("namespace vectors\n{\n\n")
         rows = []
