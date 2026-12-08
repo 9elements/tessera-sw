@@ -511,17 +511,16 @@ CK_RV C_Sign(
 }
 
 /*
- * The HMAC verify: the device computes the tag, one-shot over `in` or by
- * finishing the operation's sign stream (`stream`), and it is compared with
- * the caller's `sig` here, in constant time. The SDK's HMAC verify compares
- * with `==`, which may stop at the first byte that differs. Signing is open
- * to every key that verifies: an HMAC key's device key carries both usages
- * (tsra_pkcs11_key_hkdf derives it so), and CKA_VERIFY was checked at the
- * init. The caller checked `sig_len` against op->sig_len.
+ * The HMAC verify: the device computes the tag, one-shot over `in` or, once a
+ * multi-part call opened the operation's sign stream, by finishing it, and it
+ * is compared with the caller's `sig` here, in constant time. The SDK's HMAC
+ * verify compares with `==`, which may stop at the first byte that differs.
+ * Signing is open to every key that verifies: an HMAC key's device key carries
+ * both usages (tsra_pkcs11_key_hkdf derives it so), and CKA_VERIFY was checked
+ * at the init. The caller checked `sig_len` against op->sig_len.
  */
 static CK_RV mac_verify(
     sign_op *op,
-    bool stream,
     const CK_BYTE *in,
     CK_ULONG in_len,
     const CK_BYTE *sig,
@@ -530,8 +529,10 @@ static CK_RV mac_verify(
 {
     CK_BYTE tag[TSRA_PKCS11_DIGEST_MAX_LEN]; /* the longest tag, HMAC-SHA-512's */
     CK_ULONG n = sizeof(tag);
-    CK_RV rv = stream ? tsra_pkcs11_key_sign_stream_final(op->stream, tag, &n)
-                      : tsra_pkcs11_key_sign(op->sm->mech, NULL, op->hsm_key, in, in_len, tag, &n);
+    CK_RV rv =
+        (op->stream != 0)
+            ? tsra_pkcs11_key_sign_stream_final(op->stream, tag, &n)
+            : tsra_pkcs11_key_sign(op->sm->mech, pss_of(op), op->hsm_key, in, in_len, tag, &n);
     if ((rv == CKR_OK) && (n != sig_len))
     {
         rv = CKR_FUNCTION_FAILED; /* the device's tag is not as long as the key's */
@@ -687,7 +688,7 @@ CK_RV C_Verify(
     }
     if ((rv == CKR_OK) && op->mac)
     {
-        rv = mac_verify(op, false, pData, ulDataLen, pSignature, ulSignatureLen);
+        rv = mac_verify(op, pData, ulDataLen, pSignature, ulSignatureLen);
     }
     else if (rv == CKR_OK)
     {
@@ -740,7 +741,7 @@ CK_RV C_VerifyFinal(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pSignature, CK_ULONG
     }
     if ((rv == CKR_OK) && op->mac)
     {
-        rv = mac_verify(op, true, NULL, 0, pSignature, ulSignatureLen);
+        rv = mac_verify(op, NULL, 0, pSignature, ulSignatureLen);
     }
     else if (rv == CKR_OK)
     {
