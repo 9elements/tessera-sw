@@ -9,7 +9,7 @@
  *       ../src/tsra_pkcs11_unwrap_params.c ../src/tsra_pkcs11_unwrap_private.c \
  *       ../src/tsra_pkcs11_template.c ../src/tsra_pkcs11_ec_template.c \
  *       ../src/tsra_pkcs11_attr_types.c ../src/tsra_pkcs11_digest.c \
- *       -o unwrap_params_test && ./unwrap_params_test
+ *       ../src/tsra_pkcs11_rsa_params.c -o unwrap_params_test && ./unwrap_params_test
  *
  * Covers the CK_RSA_AES_KEY_WRAP_PARAMS decoder (key-encryption key sizes,
  * the OAEP hash and MGF1 pairs, source and label, a misaligned block), the

@@ -270,9 +270,7 @@ static CK_RV fixed_usage(
     bool any_usage = (type == CKA_ENCRYPT) || (type == CKA_DECRYPT) || (type == CKA_WRAP) ||
                      (type == CKA_UNWRAP) || (type == CKA_SIGN) || (type == CKA_VERIFY) ||
                      (type == CKA_DERIVE);
-    bool rsa_usage = pair &&
-                     (any_usage || (type == CKA_SIGN_RECOVER) || (type == CKA_VERIFY_RECOVER)) &&
-                     (find_rule(type, cls) != NULL);
+    bool rsa_usage = pair && tsra_pkcs11_attr_is_usage(type) && (find_rule(type, cls) != NULL);
     bool secret_usage = ((cls & P11_CLS_SECRET) != 0) && any_usage;
     if (!ec_usage && !rsa_usage && !secret_usage)
     {

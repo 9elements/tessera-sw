@@ -14,7 +14,7 @@
  *       ../src/tsra_pkcs11_mech.c ../src/tsra_pkcs11_template.c \
  *       ../src/tsra_pkcs11_attr_types.c ../src/tsra_pkcs11_digest.c \
  *       ../src/tsra_pkcs11_ec_template.c ../src/tsra_pkcs11_unwrap_params.c \
- *       ../src/tsra_pkcs11_derive_params.c \
+ *       ../src/tsra_pkcs11_derive_params.c ../src/tsra_pkcs11_rsa_params.c \
  *       -o mech_table_test && ./mech_table_test
  *
  * Both directions: every row advertises exactly the flags its arms implement,

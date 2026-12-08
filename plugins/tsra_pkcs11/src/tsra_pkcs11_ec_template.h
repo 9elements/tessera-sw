@@ -45,6 +45,17 @@ typedef enum
 /* The first byte of an uncompressed point (SEC 1). */
 #define EC_POINT_UNCOMPRESSED 0x04
 
+/* A DER length byte with this bit set counts the length bytes that follow. */
+#define DER_LONG_FORM 0x80
+
+/* The content octets of id-ecPublicKey, 1.2.840.10045.2.1 (RFC 5480). */
+#define OID_EC_PUBLIC_KEY_LEN 7
+
+/* The length of a DER element with `len` content bytes: its tag, its length
+ * (one byte below DER_LONG_FORM, else a count byte and the length's own
+ * bytes) and its content. */
+CK_ULONG tsra_pkcs11_der_size(CK_ULONG len);
+
 /* The capabilities every EC mechanism row reports: curves over a prime field,
  * named by OID in CKA_EC_PARAMS, with uncompressed points. */
 #define EC_MECH_FLAGS (CKF_EC_F_P | CKF_EC_OID | CKF_EC_UNCOMPRESS)

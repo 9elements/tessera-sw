@@ -237,8 +237,8 @@ CK_RV tsra_pkcs11_key_aes_generate(
     return rv;
 }
 
-/* The SDK's hash and MGF1 ids of a hash a parameter check accepted (SHA-1
- * only for PSS: the SDK's OAEP refuses it); false for any other. */
+/* The SDK's hash and MGF1 ids of a hash a parameter check accepted; false
+ * for any other. */
 static bool hash_ids(CK_MECHANISM_TYPE hash, uint32_t *out_hash, uint32_t *out_mgf1)
 {
     switch (hash)
@@ -262,6 +262,12 @@ static bool hash_ids(CK_MECHANISM_TYPE hash, uint32_t *out_hash, uint32_t *out_m
     default:
         return false;
     }
+}
+
+/* hash_ids for OAEP, which the SDK runs with SHA-2 only. */
+static bool oaep_hash_ids(CK_MECHANISM_TYPE hash, uint32_t *out_hash, uint32_t *out_mgf1)
+{
+    return (hash != CKM_SHA_1) && hash_ids(hash, out_hash, out_mgf1);
 }
 
 CK_RV tsra_pkcs11_key_unwrapping_pair(
@@ -345,7 +351,7 @@ CK_RV tsra_pkcs11_key_aes_unwrap(
     if ((out_blob == NULL) || (out_blob_len == NULL) || (wrapped == NULL) || (wrapped_len == 0) ||
         (wrapped_len > (CK_ULONG)UINT32_MAX) || (aes_key_bits > (CK_ULONG)UINT32_MAX) ||
         !scope_ok(scope) || !device_kind(kind, &dev_kind, &keygen_algo) ||
-        (oaep_hash == CKM_SHA_1) || !hash_ids(oaep_hash, &hash, &mgf1))
+        !oaep_hash_ids(oaep_hash, &hash, &mgf1))
     {
         return CKR_ARGUMENTS_BAD;
     }
@@ -424,8 +430,9 @@ CK_RV tsra_pkcs11_key_pair_unwrap(
     if ((out_blob == NULL) || (out_blob_len == NULL) || (out_spki == NULL) ||
         (out_spki_len == NULL) || (wrapped == NULL) || (wrapped_len == 0) ||
         (wrapped_len > (CK_ULONG)UINT32_MAX) || (aes_key_bits > (CK_ULONG)UINT32_MAX) ||
-        (rsa_bits > (CK_ULONG)UINT32_MAX) || !scope_ok(scope) || (oaep_hash == CKM_SHA_1) ||
-        !hash_ids(oaep_hash, &hash, &mgf1) || !pair_usage(key_type, usage, &priv_use, &pub_use) ||
+        (rsa_bits > (CK_ULONG)UINT32_MAX) || !scope_ok(scope) ||
+        !oaep_hash_ids(oaep_hash, &hash, &mgf1) ||
+        !pair_usage(key_type, usage, &priv_use, &pub_use) ||
         ((key_type != CKK_RSA) && (key_type != CKK_EC)) ||
         (!rsa && (tsra_pkcs11_ec_coord_len(curve) == 0)))
     {
@@ -1371,8 +1378,7 @@ CK_RV tsra_pkcs11_key_rsa_oaep(
     uint32_t mgf1 = 0;
     if ((out == NULL) || (out_len == NULL) || ((in == NULL) && (in_len > 0)) ||
         ((label == NULL) && (label_len > 0)) || (in_len > (CK_ULONG)UINT32_MAX) ||
-        (label_len > (CK_ULONG)UINT32_MAX) || (hash == CKM_SHA_1) ||
-        !hash_ids(hash, &hash_id, &mgf1))
+        (label_len > (CK_ULONG)UINT32_MAX) || !oaep_hash_ids(hash, &hash_id, &mgf1))
     {
         return CKR_ARGUMENTS_BAD;
     }

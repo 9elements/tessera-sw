@@ -138,6 +138,14 @@ CK_RV tsra_pkcs11_tmpl_ulong(const CK_ATTRIBUTE *a, CK_ULONG *out)
     return CKR_OK;
 }
 
+bool tsra_pkcs11_allowed_mechs_ok(const CK_ATTRIBUTE *a)
+{
+    /* tsra_pkcs11_attr_check refused a length that is not whole mechanism
+     * types, so the division drops nothing. */
+    return (a->ulValueLen > 0) &&
+           ((a->ulValueLen / sizeof(CK_MECHANISM_TYPE)) <= KEYGEN_MAX_ALLOWED_MECHS);
+}
+
 /*
  * Entry `i` of a CK_MECHANISM_TYPE array attribute. The value is whatever
  * pointer the caller handed us, with no alignment guarantee, so it is copied
@@ -322,8 +330,7 @@ CK_RV tsra_pkcs11_keygen_check_template(
             have_value_len = CK_TRUE;
             break;
         case CKA_ALLOWED_MECHANISMS:
-            if ((a->ulValueLen == 0) ||
-                ((a->ulValueLen / sizeof(CK_MECHANISM_TYPE)) > KEYGEN_MAX_ALLOWED_MECHS))
+            if (!tsra_pkcs11_allowed_mechs_ok(a))
             {
                 return CKR_ATTRIBUTE_VALUE_INVALID;
             }

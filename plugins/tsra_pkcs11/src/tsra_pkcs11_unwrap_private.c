@@ -17,20 +17,11 @@
 #include <stddef.h>
 #include <string.h>
 
-/* A DER element is its tag byte, its length bytes and its content. The length
- * takes one byte below DER_LONG_FORM, else a count byte and the length's own
- * bytes. */
-#define DER_TAG_BYTES 1
-#define DER_LONG_FORM 0x80
-
-/* The content lengths of the fixed PKCS#8 fields: the INTEGER version (0 for
- * PKCS#8 and PKCS#1, 1 for SEC 1), the rsaEncryption OID 1.2.840.113549.1.1.1
- * and its NULL parameters, the id-ecPublicKey OID 1.2.840.10045.2.1 (RFC 5208,
- * RFC 8017 appendix A.1.2, RFC 5915). */
+/* The content lengths of the fixed PKCS#8 fields besides the algorithm OIDs:
+ * the INTEGER version (0 for PKCS#8 and PKCS#1, 1 for SEC 1) and the NULL
+ * parameters of rsaEncryption (RFC 5208, RFC 8017 appendix A.1.2, RFC 5915). */
 #define DER_VERSION_LEN 1
-#define OID_RSA_ENCRYPTION_LEN 9
 #define DER_NULL_LEN 0
-#define OID_EC_PUBLIC_KEY_LEN 7
 
 /* The PKCS#1 RSAPrivateKey components after the modulus, the exponent and the
  * private exponent: the two primes, and the three CRT values. */
@@ -83,20 +74,6 @@ _Static_assert(
 _Static_assert(UNWRAP_PRIV_APPENDED_ATTRS == (4 + USAGE_COUNT + 2 + 4), "the private key's room");
 _Static_assert(UNWRAP_PUB_ATTRS == (6 + USAGE_COUNT + 3 + 2), "the public key's room");
 
-/* The length of a DER element with `len` content bytes, header included. */
-static CK_ULONG der_size(CK_ULONG len)
-{
-    CK_ULONG len_bytes = 1;
-    if (len >= DER_LONG_FORM)
-    {
-        for (CK_ULONG l = len; l > 0; l >>= CHAR_BIT)
-        {
-            len_bytes++;
-        }
-    }
-    return DER_TAG_BYTES + len_bytes + len;
-}
-
 /*
  * The PKCS#8 length of an RSA key of `k` modulus bytes with every component at
  * its shortest or its `longest` DER encoding the firmware takes. An INTEGER
@@ -112,10 +89,17 @@ static CK_ULONG rsa_pkcs8_len(CK_ULONG k, bool longest)
     CK_ULONG e = longest ? (RSA_MAX_EXPONENT_BYTES + 1) : 1;
     CK_ULONG d = longest ? (k + 1) : 1;
     CK_ULONG crt = longest ? (half + 1) : 1;
-    CK_ULONG pkcs1 = der_size(DER_VERSION_LEN) + der_size(k + sign) + der_size(e) + der_size(d) +
-                     (RSA_PRIMES * der_size(half + sign)) + (RSA_CRT_VALUES * der_size(crt));
-    CK_ULONG alg = der_size(der_size(OID_RSA_ENCRYPTION_LEN) + der_size(DER_NULL_LEN));
-    return der_size(der_size(DER_VERSION_LEN) + alg + der_size(der_size(pkcs1)));
+    CK_ULONG pkcs1 = tsra_pkcs11_der_size(DER_VERSION_LEN) + tsra_pkcs11_der_size(k + sign) +
+                     tsra_pkcs11_der_size(e) + tsra_pkcs11_der_size(d) +
+                     (RSA_PRIMES * tsra_pkcs11_der_size(half + sign)) +
+                     (RSA_CRT_VALUES * tsra_pkcs11_der_size(crt));
+    CK_ULONG alg = tsra_pkcs11_der_size(
+        tsra_pkcs11_der_size(OID_RSA_ENCRYPTION_LEN) + tsra_pkcs11_der_size(DER_NULL_LEN)
+    );
+    return tsra_pkcs11_der_size(
+        tsra_pkcs11_der_size(DER_VERSION_LEN) + alg +
+        tsra_pkcs11_der_size(tsra_pkcs11_der_size(pkcs1))
+    );
 }
 
 /*
@@ -129,10 +113,13 @@ static CK_ULONG ec_pkcs8_len(tsra_pkcs11_ec_curve_t curve)
     (void)tsra_pkcs11_ec_curve_params(curve, &oid_len);
     CK_ULONG coord = tsra_pkcs11_ec_coord_len(curve);
     CK_ULONG point = tsra_pkcs11_ec_point_len(curve);
-    CK_ULONG sec1 = der_size(DER_VERSION_LEN) + der_size(coord) +
-                    der_size(der_size(DER_BIT_STRING_UNUSED + point));
-    CK_ULONG alg = der_size(der_size(OID_EC_PUBLIC_KEY_LEN) + oid_len);
-    return der_size(der_size(DER_VERSION_LEN) + alg + der_size(der_size(sec1)));
+    CK_ULONG sec1 = tsra_pkcs11_der_size(DER_VERSION_LEN) + tsra_pkcs11_der_size(coord) +
+                    tsra_pkcs11_der_size(tsra_pkcs11_der_size(DER_BIT_STRING_UNUSED + point));
+    CK_ULONG alg = tsra_pkcs11_der_size(tsra_pkcs11_der_size(OID_EC_PUBLIC_KEY_LEN) + oid_len);
+    return tsra_pkcs11_der_size(
+        tsra_pkcs11_der_size(DER_VERSION_LEN) + alg +
+        tsra_pkcs11_der_size(tsra_pkcs11_der_size(sec1))
+    );
 }
 
 /* The blob carrying a PKCS#8 key of `len` bytes. */
@@ -187,19 +174,6 @@ CK_RV tsra_pkcs11_private_blob_size(
     return CKR_WRAPPED_KEY_LEN_RANGE;
 }
 
-/* Whether `t` is one of the nine usage attributes of a key pair. */
-static bool is_usage(CK_ATTRIBUTE_TYPE t)
-{
-    for (size_t i = 0; i < USAGE_COUNT; i++)
-    {
-        if ((PRIV_USAGES[i] == t) || (PUB_USAGES[i] == t))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 /* Whether `t` is a public value the blob, not the template, sets. */
 static bool is_public_value(CK_ATTRIBUTE_TYPE t)
 {
@@ -237,10 +211,7 @@ static CK_RV check_attr(
         *why = "an unwrapped key takes its key material and public values from the blob";
         return CKR_TEMPLATE_INCONSISTENT;
     }
-    /* The sign init reads a stored list back into a buffer of this size. */
-    if ((a->type == CKA_ALLOWED_MECHANISMS) &&
-        ((a->ulValueLen == 0) ||
-         ((a->ulValueLen / sizeof(CK_MECHANISM_TYPE)) > KEYGEN_MAX_ALLOWED_MECHS)))
+    if ((a->type == CKA_ALLOWED_MECHANISMS) && !tsra_pkcs11_allowed_mechs_ok(a))
     {
         return CKR_ATTRIBUTE_VALUE_INVALID;
     }
@@ -314,7 +285,8 @@ static CK_RV check_usage(
     for (CK_ULONG i = 0; i < count; i++)
     {
         CK_BBOOL b = CK_FALSE;
-        if (!is_usage(tmpl[i].type) || (tsra_pkcs11_tmpl_bool(&tmpl[i], &b) != CKR_OK) || !b)
+        if (!tsra_pkcs11_attr_is_usage(tmpl[i].type) ||
+            (tsra_pkcs11_tmpl_bool(&tmpl[i], &b) != CKR_OK) || !b)
         {
             continue; /* the shape check passed every usage as one CK_BBOOL */
         }
@@ -457,15 +429,11 @@ CK_RV tsra_pkcs11_unwrap_private_build(
     const CK_ATTRIBUTE *id = tsra_pkcs11_tmpl_find(tmpl, count, CKA_ID);
     if (id == NULL)
     {
-        tsra_pkcs11_digest_op_t *sha1 = NULL;
-        CK_RV rv = tsra_pkcs11_digest_op_new(CKM_SHA_1, &sha1);
+        CK_RV rv = tsra_pkcs11_digest_oneshot(CKM_SHA_1, raw, raw_len, fill->id);
         if (rv != CKR_OK)
         {
             return rv;
         }
-        tsra_pkcs11_digest_op_update(sha1, raw, raw_len);
-        tsra_pkcs11_digest_op_final(sha1, fill->id);
-        tsra_pkcs11_digest_op_free(sha1);
     }
     fill->pub_cls = CKO_PUBLIC_KEY;
     fill->kt = t->key_type;
