@@ -100,6 +100,9 @@ ec_key()
 
 # cert <label> <id> <subject> <signer label> <extensions>: a certificate for
 # the key <label>, signed on the token by <signer label>, stored as an object.
+# Its issuer is its own subject, so one signed by caCert does not chain to
+# caCert. pkcs11-provider's own tests/setup.sh signs the same way (-signkey in
+# its ca_sign), and its suite runs against such certificates.
 SERIAL=0
 cert()
 {
