@@ -62,9 +62,6 @@ constexpr size_t kMidMsg = 100;
 constexpr size_t kOddPart = 7;
 constexpr size_t kBlockPart = 64;
 
-/// What the sizing case fills its buffer with, to see what was written.
-constexpr CK_BYTE kFill = 0xEE;
-
 /// One hash: its HKDF PRF and HMAC, its key type, its tag length, and the
 /// curve of the NIST vector its chain starts from.
 struct Chain
@@ -109,92 +106,6 @@ const vectors::EcdhVector &nist_vector(std::string_view curve)
         }
     }
     throw std::runtime_error("no NIST ECDH vector for " + std::string(curve));
-}
-
-/// Feed `msg` to an initialised sign (`sign`) or verify operation in parts of
-/// the sizes in `parts`, empty parts included, then finish it: a sign probes
-/// the length and fills `tag`, a verify checks `tag`. The parts must cover
-/// `msg`.
-CK_RV run_parts(
-    CK_SESSION_HANDLE s,
-    bool sign,
-    const host::Bytes &msg,
-    const std::vector<size_t> &parts,
-    std::vector<CK_BYTE> &tag
-)
-{
-    size_t off = 0;
-    CK_RV rv = CKR_OK;
-    for (size_t n : parts)
-    {
-        CK_BYTE_PTR p = const_cast<CK_BYTE_PTR>(msg.data()) + off;
-        rv = sign ? p11()->C_SignUpdate(s, p, static_cast<CK_ULONG>(n))
-                  : p11()->C_VerifyUpdate(s, p, static_cast<CK_ULONG>(n));
-        if (rv != CKR_OK)
-        {
-            return rv;
-        }
-        off += n;
-    }
-    if (off != msg.size())
-    {
-        return CKR_GENERAL_ERROR; /* a test bug: the parts miss bytes */
-    }
-    if (!sign)
-    {
-        return p11()->C_VerifyFinal(s, tag.data(), static_cast<CK_ULONG>(tag.size()));
-    }
-    CK_ULONG need = 0;
-    rv = p11()->C_SignFinal(s, nullptr, &need);
-    if (rv != CKR_OK)
-    {
-        return rv;
-    }
-    tag.assign(need, 0);
-    rv = p11()->C_SignFinal(s, tag.data(), &need);
-    tag.resize((rv == CKR_OK) ? need : 0);
-    return rv;
-}
-
-/// Multi-part sign of `msg` in `parts`.
-CK_RV sign_parts(
-    CK_SESSION_HANDLE s,
-    CK_MECHANISM_TYPE mech,
-    CK_OBJECT_HANDLE key,
-    const host::Bytes &msg,
-    const std::vector<size_t> &parts,
-    std::vector<CK_BYTE> &tag
-)
-{
-    CK_MECHANISM m = { mech, nullptr, 0 };
-    CK_RV rv = p11()->C_SignInit(s, &m, key);
-    return (rv == CKR_OK) ? run_parts(s, true, msg, parts, tag) : rv;
-}
-
-/// Multi-part verify of `tag` over `msg` in `parts`.
-CK_RV verify_parts(
-    CK_SESSION_HANDLE s,
-    CK_MECHANISM_TYPE mech,
-    CK_OBJECT_HANDLE key,
-    const host::Bytes &msg,
-    const std::vector<size_t> &parts,
-    std::vector<CK_BYTE> tag
-)
-{
-    CK_MECHANISM m = { mech, nullptr, 0 };
-    CK_RV rv = p11()->C_VerifyInit(s, &m, key);
-    return (rv == CKR_OK) ? run_parts(s, false, msg, parts, tag) : rv;
-}
-
-/// Parts of `chunk` bytes covering `n` bytes.
-std::vector<size_t> chunks(size_t n, size_t chunk)
-{
-    std::vector<size_t> out;
-    for (size_t off = 0; off < n; off += chunk)
-    {
-        out.push_back(std::min(chunk, n - off));
-    }
-    return out;
 }
 
 /// The ways to split a message of `n` bytes, each with its name.
@@ -524,7 +435,7 @@ TEST_F(hmac, sizing_follows_the_two_call_rules)
         host::Bytes value;
         ASSERT_NO_FATAL_FAILURE(chain_key(c, &key, &value));
         CK_MECHANISM m = { c.mech, nullptr, 0 };
-        std::vector<CK_BYTE> buf(c.tag_len + 1, kFill);
+        std::vector<CK_BYTE> buf(c.tag_len + 1, kUntouched);
         ASSERT_CKR_OK(p11()->C_SignInit(s_, &m, key));
         CK_ULONG len = 0;
         ASSERT_CKR_OK(p11()->C_Sign(s_, msg.data(), kMsgLen, nullptr, &len));
@@ -533,12 +444,12 @@ TEST_F(hmac, sizing_follows_the_two_call_rules)
         EXPECT_CKR(CKR_BUFFER_TOO_SMALL, p11()->C_Sign(s_, msg.data(), kMsgLen, buf.data(), &len))
             << "a buffer one byte short";
         EXPECT_EQ(c.tag_len, len) << "the short buffer learns the length";
-        EXPECT_EQ(kFill, buf[0]) << "nothing written";
+        EXPECT_EQ(kUntouched, buf[0]) << "nothing written";
         len = static_cast<CK_ULONG>(buf.size());
         ASSERT_CKR_OK(p11()->C_Sign(s_, msg.data(), kMsgLen, buf.data(), &len))
             << "the operation survived";
         EXPECT_EQ(c.tag_len, len) << "a larger buffer gets the exact length";
-        EXPECT_EQ(kFill, buf[c.tag_len]) << "nothing past the tag";
+        EXPECT_EQ(kUntouched, buf[c.tag_len]) << "nothing past the tag";
         buf.resize(c.tag_len);
         EXPECT_EQ(host::hmac(c.md, value, msg), buf) << "the tag is the host's";
         EXPECT_CKR(

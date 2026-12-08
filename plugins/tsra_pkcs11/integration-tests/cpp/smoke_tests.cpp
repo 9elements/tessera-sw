@@ -357,7 +357,9 @@ TEST_F(smoke_login, every_advertised_mechanism_has_an_init_path)
                     { CKA_KEY_TYPE, &hmac_type, sizeof(hmac_type) },
                 };
                 CK_MECHANISM derive = { CKM_HKDF_DERIVE, &hkdf, sizeof(hkdf) };
-                ASSERT_CKR_OK(p11()->C_DeriveKey(s_, &derive, secret, to_hmac, 2, &priv));
+                ASSERT_CKR_OK(
+                    p11()->C_DeriveKey(s_, &derive, secret, to_hmac, std::size(to_hmac), &priv)
+                );
                 pub = priv; /* one secret key signs and verifies */
                 break;
             }

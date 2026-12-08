@@ -60,7 +60,7 @@ static void fill_tag(unsigned char *p)
 static void test_wipe(void)
 {
     printf("== wipe ==\n");
-    unsigned char buf[TAG_LEN + 2];
+    unsigned char buf[1 + TAG_LEN + 1]; /* a guard byte on each side */
     memset(buf, FILL, sizeof(buf));
     tsra_pkcs11_wipe(buf + 1, TAG_LEN);
     bool zero = true;
