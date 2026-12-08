@@ -233,7 +233,7 @@ CK_RV tsra_pkcs11_key_aes_generate(
     /* Read back the masked blob, then drop the transient device handle: the
      * blob is the durable form of the key. */
     CK_RV rv = get_prop_alloc(key, TSRA_KEY_PROP_ID_MASKED_KEY, out_blob, out_blob_len);
-    (void)tsra_key_delete(key);
+    tsra_pkcs11_key_release(key);
     return rv;
 }
 
@@ -319,14 +319,14 @@ CK_RV tsra_pkcs11_key_unwrapping_pair(
         return tsra_pkcs11_ckr_from_tsra_hint((int)st, CKR_USER_NOT_LOGGED_IN);
     }
     CK_RV rv = get_prop_alloc(pub, TSRA_KEY_PROP_ID_PUB_KEY_INFO, out_spki, out_spki_len);
-    (void)tsra_key_delete(pub);
+    tsra_pkcs11_key_release(pub);
     if ((rv == CKR_OK) && (out_priv != NULL))
     {
         *out_priv = priv;
     }
     else
     {
-        (void)tsra_key_delete(priv);
+        tsra_pkcs11_key_release(priv);
     }
     return rv;
 }
@@ -376,7 +376,7 @@ CK_RV tsra_pkcs11_key_aes_unwrap(
         return CKR_WRAPPED_KEY_INVALID;
     }
     CK_RV rv = get_prop_alloc(key, TSRA_KEY_PROP_ID_MASKED_KEY, out_blob, out_blob_len);
-    (void)tsra_key_delete(key);
+    tsra_pkcs11_key_release(key);
     return rv;
 }
 
@@ -501,8 +501,8 @@ CK_RV tsra_pkcs11_key_pair_unwrap(
         *out_blob = NULL;
         *out_blob_len = 0;
     }
-    (void)tsra_key_delete(priv);
-    (void)tsra_key_delete(pub);
+    tsra_pkcs11_key_release(priv);
+    tsra_pkcs11_key_release(pub);
     return rv;
 }
 
@@ -540,6 +540,8 @@ void tsra_pkcs11_key_release(uint32_t key_handle)
 {
     if (key_handle != 0)
     {
+        /* A failed delete leaves nothing to undo: the handle dies with the
+         * device session anyway, and the caller's result stands. */
         (void)tsra_key_delete(key_handle);
     }
 }
@@ -997,8 +999,8 @@ CK_RV tsra_pkcs11_key_ec_generate(
         *out_blob = NULL;
         *out_blob_len = 0;
     }
-    (void)tsra_key_delete(priv);
-    (void)tsra_key_delete(pub);
+    tsra_pkcs11_key_release(priv);
+    tsra_pkcs11_key_release(pub);
     return rv;
 }
 
@@ -1032,8 +1034,8 @@ CK_RV tsra_pkcs11_key_ec_unmask(
     if ((st != TSRA_STATUS_SUCCESS) || (tsra_pkcs11_ec_coord_len(curve) == 0))
     {
         TSRA_PKCS11_LOG("EC curve readback failed: %d (curve %u)", (int)st, curve);
-        (void)tsra_key_delete(priv);
-        (void)tsra_key_delete(pub);
+        tsra_pkcs11_key_release(priv);
+        tsra_pkcs11_key_release(pub);
         return CKR_KEY_HANDLE_INVALID;
     }
     *out_priv = priv;
@@ -1074,8 +1076,8 @@ CK_RV tsra_pkcs11_key_rsa_unmask(
         ((bits % CHAR_BIT) != 0))
     {
         TSRA_PKCS11_LOG("RSA size readback failed: %d (%u bits)", (int)st, bits);
-        (void)tsra_key_delete(priv);
-        (void)tsra_key_delete(pub);
+        tsra_pkcs11_key_release(priv);
+        tsra_pkcs11_key_release(pub);
         return CKR_KEY_HANDLE_INVALID;
     }
     *out_priv = priv;
@@ -1484,7 +1486,7 @@ CK_RV tsra_pkcs11_key_ecdh(
         goto cleanup;
     }
     rv = get_prop_alloc(secret, TSRA_KEY_PROP_ID_MASKED_KEY, out_blob, out_blob_len);
-    (void)tsra_key_delete(secret);
+    tsra_pkcs11_key_release(secret);
 
 cleanup:
     tsra_pkcs11_key_release(priv);
@@ -1624,7 +1626,7 @@ CK_RV tsra_pkcs11_key_hkdf(
     else
     {
         rv = get_prop_alloc(key, TSRA_KEY_PROP_ID_MASKED_KEY, out_blob, out_blob_len);
-        (void)tsra_key_delete(key);
+        tsra_pkcs11_key_release(key);
     }
     tsra_pkcs11_key_release(base);
     return rv;

@@ -371,7 +371,9 @@ CK_RV C_UnwrapKey(
     /* A private-key template, or one naming an RSA or EC key without a class,
      * takes the key pair path, whose check reports the missing class; any
      * other is judged as a secret key's, which refuses another class and an
-     * over-long template before it reads one. */
+     * over-long template before it reads one. A failed read (absent or
+     * malformed) leaves CK_UNAVAILABLE_INFORMATION: both checks run
+     * tsra_pkcs11_attr_check on every attribute and refuse a malformed one. */
     CK_OBJECT_CLASS cls = CK_UNAVAILABLE_INFORMATION;
     CK_KEY_TYPE kt = CK_UNAVAILABLE_INFORMATION;
     if ((rv == CKR_OK) && (ulAttributeCount <= TEMPLATE_MAX_ATTRS))

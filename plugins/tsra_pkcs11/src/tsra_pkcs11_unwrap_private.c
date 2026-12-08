@@ -110,6 +110,7 @@ static CK_ULONG rsa_pkcs8_len(CK_ULONG k, bool longest)
 static CK_ULONG ec_pkcs8_len(tsra_pkcs11_ec_curve_t curve)
 {
     CK_ULONG oid_len = 0;
+    /* Only the length is wanted, and the caller passes supported curves only. */
     (void)tsra_pkcs11_ec_curve_params(curve, &oid_len);
     CK_ULONG coord = tsra_pkcs11_ec_coord_len(curve);
     CK_ULONG point = tsra_pkcs11_ec_point_len(curve);
