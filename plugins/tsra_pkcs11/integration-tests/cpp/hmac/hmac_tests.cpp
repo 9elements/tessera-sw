@@ -12,9 +12,9 @@
 /// bit for bit. One curve per hash: P-256 with SHA-256, P-384 with SHA-384,
 /// P-521 with SHA-512. Also: every split of a multi-part message, the
 /// 1024-byte message limit, the refusals of a verification (which compares
-/// in the module, in constant time), sizing, the key type and usage rules, a
-/// token key across a relogin, and that every way an operation ends gives its
-/// device key back. The constant-time compare is unit-tested in
+/// in the module, in constant time), sizing, the key type, mechanism and
+/// usage rules, a token key across a relogin, and that every way an operation
+/// ends gives its device key back. The constant-time compare is unit-tested in
 /// tests/wipe_test.c, the sign mechanism table in tests/ec_template_test.c.
 
 #include <algorithm>
@@ -531,17 +531,28 @@ TEST_F(hmac, mechanism_and_key_type_must_match)
         CK_MECHANISM other = { mech, nullptr, 0 };
         EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_SignInit(s_, &other, key))
             << "an HMAC key takes no other sign mechanism";
+        EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_VerifyInit(s_, &other, key))
+            << "an HMAC key takes no other verify mechanism";
     }
+}
 
-    // The HMAC mechanisms the device lacks, and a parameter.
+TEST_F(hmac, only_the_offered_mechanisms_without_a_parameter)
+{
+    const Chain &c = kChains[0];
+    CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
+    host::Bytes value;
+    ASSERT_NO_FATAL_FAILURE(chain_key(c, &key, &value));
+    CK_MECHANISM own = { c.mech, nullptr, 0 };
+    EXPECT_CKR_OK(p11()->C_SignInit(s_, &own, key)) << "the control: the key's own mechanism";
+    abandon_operations(s_);
     for (CK_MECHANISM_TYPE mech : { CKM_SHA_1_HMAC, CKM_SHA224_HMAC, CKM_SHA256_HMAC_GENERAL })
     {
         CK_MECHANISM other = { mech, nullptr, 0 };
         EXPECT_CKR(CKR_MECHANISM_INVALID, p11()->C_SignInit(s_, &other, key))
             << "the device has no SHA-1, SHA-224 or truncated HMAC";
     }
-    CK_ULONG param = TSRA_PKCS11_SHA256_DIGEST_LEN;
-    CK_MECHANISM with_param = { CKM_SHA256_HMAC, &param, sizeof(param) };
+    CK_ULONG param = static_cast<CK_ULONG>(c.tag_len);
+    CK_MECHANISM with_param = { c.mech, &param, sizeof(param) };
     EXPECT_CKR(CKR_MECHANISM_PARAM_INVALID, p11()->C_SignInit(s_, &with_param, key))
         << "CKM_SHA256_HMAC takes no parameter";
 }
@@ -572,9 +583,13 @@ TEST_F(hmac, usage_flags_are_enforced)
     EXPECT_CKR_OK(sign_oneshot(s_, c.mech, sign_only, msg, tag))
         << "CKA_VERIFY FALSE leaves signing";
     EXPECT_EQ(host::hmac(c.md, value, msg), tag) << "the sign-only key tags as on the host";
+}
 
+TEST_F(hmac, an_allowed_mechanism_list_names_the_keys_own)
+{
     // The only allowed-mechanism list an HMAC key can carry is its own
     // mechanism, so no key that lacks it exists to be refused at the init.
+    const Chain &c = kChains[0];
     CK_OBJECT_HANDLE secret = CK_INVALID_HANDLE;
     ASSERT_NO_FATAL_FAILURE(chain_secret(c, &secret));
     CK_KEY_TYPE kt = c.key_type;
