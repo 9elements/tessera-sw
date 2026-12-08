@@ -115,7 +115,7 @@ case "$CHECK" in
     nss)
         db="sql:$WORK/db"
         mkdir "$WORK/db"
-        echo "$PIN" > "$WORK/pin"
+        printf '%s\n' "$PIN" > "$WORK/pin"
         head -c 2048 /dev/urandom > "$WORK/noise" # certutil's seed file
         certutil -N -d "$db" --empty-password
         modutil -dbdir "$db" -add tsra -libfile "$MOD" -force > "$WORK/modutil" 2>&1 || true

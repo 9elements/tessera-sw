@@ -37,7 +37,7 @@ IMPORT="${TSRA_PKCS11_IMPORT:-$(dirname "$MOD")/tsra_pkcs11_import}"
 
 export TSRA_PKCS11_PERSIST=1
 export TSRA_PKCS11_STORE_DIR="$WORK/store" # not pre-created: the module creates it
-(umask 077; echo "$PIN" > "$WORK/pin")
+(umask 077; printf '%s\n' "$PIN" > "$WORK/pin")
 cat > "$WORK/openssl.cnf" <<CNF
 openssl_conf = openssl_init
 [openssl_init]
