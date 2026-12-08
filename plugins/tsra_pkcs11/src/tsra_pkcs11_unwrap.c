@@ -274,7 +274,10 @@ static CK_RV unwrap_private(
     );
     if (rv != CKR_OK)
     {
-        TSRA_PKCS11_LOG("C_UnwrapKey: the device's public key info is not the key unwrapped");
+        TSRA_PKCS11_LOG(
+            "C_UnwrapKey: building the pair's objects failed: 0x%lx",
+            (unsigned long)rv
+        );
         goto cleanup;
     }
     /* Both objects carry the pair's masked blob, as a generated pair's do:

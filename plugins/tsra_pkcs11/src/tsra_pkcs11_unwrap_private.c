@@ -82,7 +82,7 @@ _Static_assert(
  */
 static CK_ULONG rsa_pkcs8_len(CK_ULONG k, bool longest)
 {
-    CK_ULONG half = k / 2;
+    CK_ULONG half = k / RSA_PRIMES;
     CK_ULONG sign = longest ? 1 : 0;
     CK_ULONG e = longest ? (RSA_MAX_EXPONENT_BYTES + 1) : 1;
     CK_ULONG d = longest ? (k + 1) : 1;

@@ -32,17 +32,15 @@ static const struct
     { CKM_SHA512, CKG_MGF1_SHA512 },
 };
 
-/* The PSS mechanisms and the hash each signs with; 0 for the pre-hashed one,
- * which takes any hash of MGF1. */
+/* The PSS mechanisms and the hash each signs with; CK_UNAVAILABLE_INFORMATION
+ * for the pre-hashed one, which takes any hash of MGF1. */
 static const struct
 {
     CK_MECHANISM_TYPE mech;
     CK_MECHANISM_TYPE hash;
 } PSS_MECHS[] = {
-    { CKM_RSA_PKCS_PSS, 0 },
-    { CKM_SHA1_RSA_PKCS_PSS, CKM_SHA_1 },
-    { CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256 },
-    { CKM_SHA384_RSA_PKCS_PSS, CKM_SHA384 },
+    { CKM_RSA_PKCS_PSS, CK_UNAVAILABLE_INFORMATION }, { CKM_SHA1_RSA_PKCS_PSS, CKM_SHA_1 },
+    { CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256 },          { CKM_SHA384_RSA_PKCS_PSS, CKM_SHA384 },
     { CKM_SHA512_RSA_PKCS_PSS, CKM_SHA512 },
 };
 
@@ -90,7 +88,7 @@ CK_RV tsra_pkcs11_sign_params_check(
     /* pParameter carries no alignment guarantee, so it is copied out. */
     CK_RSA_PKCS_PSS_PARAMS p;
     memcpy(&p, mech->pParameter, sizeof(p));
-    if (((PSS_MECHS[i].hash != 0) && (p.hashAlg != PSS_MECHS[i].hash)) ||
+    if (((PSS_MECHS[i].hash != CK_UNAVAILABLE_INFORMATION) && (p.hashAlg != PSS_MECHS[i].hash)) ||
         !mgf1_of(p.hashAlg, p.mgf))
     {
         return CKR_MECHANISM_PARAM_INVALID;

@@ -526,7 +526,7 @@ CK_RV C_GenerateKeyPair(
 }
 
 /* ========================================================================= */
-/* AES-CBC / AES-GCM / AES-XTS: init and one-shot encrypt / decrypt          */
+/* AES-CBC / AES-GCM / AES-XTS / RSA-OAEP: init and one-shot calls           */
 /* ========================================================================= */
 
 /* The mechanism and direction check_cipher_key decides on. */
@@ -760,9 +760,20 @@ static CK_RV cipher_init(
         goto cleanup;
     }
     op->mech = cm->mech;
-    /* The GCM AAD and the OAEP label are the caller's: both are copied. */
-    const CK_BYTE *extra = (cm->mech == CKM_AES_GCM) ? gcm.pAAD : oaep.label;
-    CK_ULONG extra_len = (cm->mech == CKM_AES_GCM) ? gcm.ulAADLen : oaep.label_len;
+    /* The GCM AAD and the OAEP label are the caller's: both are copied. CBC
+     * and XTS take neither, so nothing is. */
+    const CK_BYTE *extra = NULL;
+    CK_ULONG extra_len = 0;
+    if (cm->mech == CKM_AES_GCM)
+    {
+        extra = gcm.pAAD;
+        extra_len = gcm.ulAADLen;
+    }
+    else if (cm->mech == CKM_RSA_PKCS_OAEP)
+    {
+        extra = oaep.label;
+        extra_len = oaep.label_len;
+    }
     if (cm->mech == CKM_AES_GCM)
     {
         memcpy(op->gcm_iv, gcm.pIv, AES_GCM_IV_LEN);

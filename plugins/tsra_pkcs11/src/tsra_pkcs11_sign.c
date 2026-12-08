@@ -199,6 +199,7 @@ static CK_RV sign_init(
     CK_RV rv = CKR_OK;
     const tsra_pkcs11_sign_mech *sm = NULL;
     CK_RSA_PKCS_PSS_PARAMS pss;
+    memset(&pss, 0, sizeof(pss));
     bool is_pss = false;
     if (s->op != P11_OP_NONE)
     {
