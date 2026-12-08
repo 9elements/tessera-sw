@@ -311,7 +311,8 @@ TEST_F(rsa_oaep, oaep_is_one_shot_only)
     EXPECT_CKR(CKR_OPERATION_NOT_INITIALIZED, p11()->C_Encrypt(s_, in, 16, out, &len))
         << "the refusal ended the operation";
     ASSERT_CKR_OK(p11()->C_DecryptInit(s_, &m.mech, pair_.priv));
-    EXPECT_CKR(CKR_FUNCTION_NOT_SUPPORTED, p11()->C_DecryptFinal(s_, out, &len));
+    EXPECT_CKR(CKR_FUNCTION_NOT_SUPPORTED, p11()->C_DecryptFinal(s_, out, &len))
+        << "nor does decryption stream";
 }
 
 TEST_F(rsa_oaep, usage_and_key_rules)
@@ -328,7 +329,8 @@ TEST_F(rsa_oaep, usage_and_key_rules)
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_EncryptInit(s_, &m.mech, sign.pub));
     CK_OBJECT_HANDLE aes = CK_INVALID_HANDLE;
     ASSERT_CKR_OK(gen_aes_key(s_, 32, CK_TRUE, CK_TRUE, "aes", &aes));
-    EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_EncryptInit(s_, &m.mech, aes));
+    EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_EncryptInit(s_, &m.mech, aes))
+        << "an AES key does not run OAEP";
     CK_BYTE iv[kAesBlock] = {};
     CK_MECHANISM cbc = { CKM_AES_CBC, iv, sizeof(iv) };
     EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_EncryptInit(s_, &cbc, pair_.pub))
@@ -336,6 +338,41 @@ TEST_F(rsa_oaep, usage_and_key_rules)
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_DecryptInit(s_, &m.mech, priv_))
         << "the unwrapping key does not decrypt: its usage is judged first";
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_EncryptInit(s_, &m.mech, pub_));
+
+    // A public key made with C_CreateObject has no device key behind it, even
+    // with the modulus and the exponent of an unwrapped one.
+    std::vector<CK_BYTE> n;
+    std::vector<CK_BYTE> e;
+    ASSERT_CKR_OK(get_bytes(s_, pair_.pub, CKA_MODULUS, n));
+    ASSERT_CKR_OK(get_bytes(s_, pair_.pub, CKA_PUBLIC_EXPONENT, e));
+    CK_OBJECT_CLASS cls = CKO_PUBLIC_KEY;
+    CK_KEY_TYPE kt = CKK_RSA;
+    CK_BBOOL yes = CK_TRUE;
+    CK_BBOOL no = CK_FALSE;
+    for (CK_BBOOL encrypt : { yes, no })
+    {
+        CK_ATTRIBUTE tmpl[] = { { CKA_CLASS, &cls, sizeof(cls) },
+                                { CKA_KEY_TYPE, &kt, sizeof(kt) },
+                                { CKA_ENCRYPT, &encrypt, sizeof(encrypt) },
+                                { CKA_MODULUS, n.data(), n.size() },
+                                { CKA_PUBLIC_EXPONENT, e.data(), e.size() } };
+        CK_OBJECT_HANDLE created = CK_INVALID_HANDLE;
+        ASSERT_CKR_OK(p11()->C_CreateObject(s_, tmpl, std::size(tmpl), &created));
+        EXPECT_CKR(
+            encrypt ? CKR_KEY_HANDLE_INVALID : CKR_KEY_FUNCTION_NOT_PERMITTED,
+            p11()->C_EncryptInit(s_, &m.mech, created)
+        ) << "the SDK encrypts only with a device key, and the usage is judged first";
+    }
+}
+
+TEST_F(rsa_oaep, encryption_needs_the_login)
+{
+    OaepMechanism m;
+    ASSERT_CKR_OK(p11()->C_Logout(s_));
+    EXPECT_CKR(CKR_USER_NOT_LOGGED_IN, p11()->C_EncryptInit(s_, &m.mech, pair_.pub))
+        << "the SDK encrypts only in the login's device session, even with a public key";
+    ASSERT_CKR_OK(login_user(s_));
+    EXPECT_CKR_OK(p11()->C_EncryptInit(s_, &m.mech, pair_.pub)) << "the control";
 }
 
 TEST_F(rsa_oaep, wycheproof_vectors)
@@ -385,7 +422,26 @@ TEST_F(rsa_oaep, every_way_an_operation_ends_gives_its_device_keys_back)
     bad[7] ^= 0x01;
     std::vector<CK_BYTE> out;
     CK_ULONG len = 0;
+    std::vector<CK_BYTE> msg = pattern(16);
     std::vector<TerminationPath> paths = {
+        { "one-shot encrypt",
+          [&] { ASSERT_CKR_OK(crypt_oneshot(s_, true, &m.mech, pair_.pub, msg, out)); } },
+        { "encrypt, then a refused update",
+          [&] {
+              ASSERT_CKR_OK(p11()->C_EncryptInit(s_, &m.mech, pair_.pub));
+              len = kRsa2048Bytes;
+              out.resize(kRsa2048Bytes);
+              ASSERT_CKR(
+                  CKR_FUNCTION_NOT_SUPPORTED,
+                  p11()->C_EncryptUpdate(
+                      s_,
+                      msg.data(),
+                      static_cast<CK_ULONG>(msg.size()),
+                      out.data(),
+                      &len
+                  )
+              );
+          } },
         { "one-shot decrypt",
           [&] { ASSERT_CKR_OK(crypt_oneshot(s_, false, &m.mech, pair_.priv, ct, out)); } },
         { "a bad ciphertext",

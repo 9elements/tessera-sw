@@ -189,7 +189,7 @@ TEST_F(rsa_sign, the_nist_pss_signatures_verify)
         EXPECT_CKR(
             CKR_SIGNATURE_INVALID,
             verify_with(s_, &m.mech, pair.pub, vectors::hex(v.msg), wrong)
-        );
+        ) << "a flipped byte fails the published signature";
     }
 }
 
@@ -492,6 +492,16 @@ TEST_F(rsa_sign, verification_refuses_what_it_must)
     ) << "the host refuses the same corruption: it is no rubber stamp";
 }
 
+TEST_F(rsa_sign, verification_needs_the_login)
+{
+    CK_MECHANISM m = { CKM_SHA256_RSA_PKCS, nullptr, 0 };
+    ASSERT_CKR_OK(p11()->C_Logout(s_));
+    EXPECT_CKR(CKR_USER_NOT_LOGGED_IN, p11()->C_VerifyInit(s_, &m, pair_.pub))
+        << "the SDK verifies only in the login's device session, even with a public key";
+    ASSERT_CKR_OK(login_user(s_));
+    EXPECT_CKR_OK(p11()->C_VerifyInit(s_, &m, pair_.pub)) << "the control";
+}
+
 TEST_F(rsa_sign, usage_and_key_rules)
 {
     CK_MECHANISM m = { CKM_SHA256_RSA_PKCS, nullptr, 0 };
@@ -508,11 +518,13 @@ TEST_F(rsa_sign, usage_and_key_rules)
         << "the unwrapping key does not sign: its usage is judged first";
     EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_VerifyInit(s_, &m, pub_));
     CK_MECHANISM ecdsa = { CKM_ECDSA_SHA256, nullptr, 0 };
-    EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_SignInit(s_, &ecdsa, pair_.priv));
+    EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_SignInit(s_, &ecdsa, pair_.priv))
+        << "an RSA key does not run ECDSA";
     CK_OBJECT_HANDLE ec_pub = 0;
     CK_OBJECT_HANDLE ec_priv = 0;
     ASSERT_CKR_OK(gen_p256(s_, &ec_pub, &ec_priv));
-    EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_SignInit(s_, &m, ec_priv));
+    EXPECT_CKR(CKR_KEY_TYPE_INCONSISTENT, p11()->C_SignInit(s_, &m, ec_priv))
+        << "an EC key does not run RSA";
 
     // A public key made with C_CreateObject has no device key behind it, even
     // with the modulus and the exponent of an unwrapped one.
@@ -532,6 +544,10 @@ TEST_F(rsa_sign, usage_and_key_rules)
     ASSERT_CKR_OK(p11()->C_CreateObject(s_, tmpl, 5, &created));
     EXPECT_CKR(CKR_KEY_HANDLE_INVALID, p11()->C_VerifyInit(s_, &m, created))
         << "the SDK verifies only with a device key";
+    CK_BBOOL no = CK_FALSE;
+    CK_ATTRIBUTE verify_off = { CKA_VERIFY, &no, sizeof(no) };
+    EXPECT_CKR(CKR_ATTRIBUTE_READ_ONLY, p11()->C_SetAttributeValue(s_, created, &verify_off, 1))
+        << "an RSA key's usages are fixed, a created one's too";
 
     // An allowed-mechanism list.
     CK_OBJECT_CLASS priv_cls = CKO_PRIVATE_KEY;
@@ -544,7 +560,8 @@ TEST_F(rsa_sign, usage_and_key_rules)
     };
     CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
     ASSERT_CKR_OK(unwrap_with_template(s_, priv_, blob_of(host_rsa(kRsa2048Bits)), limited, &key));
-    EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_SignInit(s_, &m, key));
+    EXPECT_CKR(CKR_KEY_FUNCTION_NOT_PERMITTED, p11()->C_SignInit(s_, &m, key))
+        << "CKA_ALLOWED_MECHANISMS limits the key";
     PssMechanism pss(CKM_SHA256_RSA_PKCS_PSS, CKM_SHA256, h_len(CKM_SHA256));
     EXPECT_CKR_OK(p11()->C_SignInit(s_, &pss.mech, key));
 }
@@ -560,9 +577,18 @@ TEST_F(rsa_sign, every_way_an_operation_ends_gives_its_device_keys_back)
     );
     std::vector<CK_BYTE> sig;
     ASSERT_CKR_OK(sign_oneshot(s_, CKM_SHA256_RSA_PKCS, pair_.priv, msg_, sig));
+    PssMechanism prehashed(CKM_RSA_PKCS_PSS, CKM_SHA256, h_len(CKM_SHA256));
     std::vector<TerminationPath> paths = {
         { "one-shot sign",
           [&] { ASSERT_CKR_OK(sign_oneshot(s_, CKM_SHA256_RSA_PKCS, pair_.priv, msg_, sig)); } },
+        { "a pre-hashed sign, then a refused update",
+          [&] {
+              ASSERT_CKR_OK(p11()->C_SignInit(s_, &prehashed.mech, pair_.priv));
+              ASSERT_CKR(
+                  CKR_FUNCTION_NOT_SUPPORTED,
+                  p11()->C_SignUpdate(s_, msg_.data(), h_len(CKM_SHA256))
+              );
+          } },
         { "multi-part verify",
           [&] {
               ASSERT_CKR_OK(verify_multipart(s_, CKM_SHA256_RSA_PKCS, pair_.pub, msg_, 50, sig));

@@ -25,8 +25,10 @@ constexpr CK_ULONG kUnwrapKeyBits = 2048;
 /// The OAEP block that starts every CKM_RSA_AES_KEY_WRAP blob.
 constexpr size_t kOaepBlock = kUnwrapKeyBits / 8;
 
-/// The shortest AES key wrap with padding (RFC 5649): two 8-byte semiblocks.
-constexpr size_t kKwpMinLen = 16;
+/// An AES key wrap semiblock (RFC 3394), and the shortest key wrap with
+/// padding (RFC 5649): two of them.
+constexpr size_t kSemiblock = 8;
+constexpr size_t kKwpMinLen = 2 * kSemiblock;
 
 /// C_GenerateKeyPair with the one template the token accepts: the
 /// partition's unwrapping key as a public and a private object.

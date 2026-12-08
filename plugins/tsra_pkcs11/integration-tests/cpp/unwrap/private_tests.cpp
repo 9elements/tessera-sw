@@ -361,6 +361,7 @@ TEST_F(private_unwrap, a_blob_of_no_key_length_is_refused_without_the_device)
     host::Pkey p256 = host::ec_generate("P-256");
     host::Bytes ec_good = blob_of(p256.get());
     CK_OBJECT_HANDLE obj = CK_INVALID_HANDLE;
+    CK_ULONG before = count_objects(s_);
     for (const host::Bytes &b : { host::Bytes(good.begin(), good.end() - 1),
                                   host::Bytes(good.begin(), good.begin() + kOaepBlock),
                                   host::Bytes(good.begin(), good.begin() + kOaepBlock + kKwpMinLen),
@@ -368,12 +369,16 @@ TEST_F(private_unwrap, a_blob_of_no_key_length_is_refused_without_the_device)
     {
         EXPECT_CKR(CKR_WRAPPED_KEY_LEN_RANGE, unwrap_with_template(s_, priv_, b, rsa.attrs, &obj))
             << "an RSA blob of " << b.size() << " bytes";
+        EXPECT_EQ(CK_INVALID_HANDLE, obj);
     }
     host::Bytes longer = ec_good;
-    longer.resize(ec_good.size() + 8, 0);
+    longer.resize(ec_good.size() + kSemiblock, 0);
     EXPECT_CKR(CKR_WRAPPED_KEY_LEN_RANGE, unwrap_with_template(s_, priv_, longer, ec.attrs, &obj))
         << "an EC blob one semiblock too long";
     EXPECT_EQ(CK_INVALID_HANDLE, obj);
+    EXPECT_EQ(before, count_objects(s_)) << "a refused unwrap leaves nothing";
+    EXPECT_CKR_OK(unwrap_with_template(s_, priv_, good, rsa.attrs, &obj)) << "the RSA control";
+    EXPECT_CKR_OK(unwrap_with_template(s_, priv_, ec_good, ec.attrs, &obj)) << "the EC control";
 }
 
 TEST_F(private_unwrap, a_bad_blob_is_one_error_and_no_object)
@@ -455,7 +460,7 @@ TEST_F(private_unwrap, a_token_pair_needs_a_read_write_session)
     EXPECT_CKR(
         CKR_SESSION_READ_ONLY,
         unwrap_with_template(ro, priv_, blob_of(host_rsa(kRsa2048Bits)), t.attrs, &obj)
-    );
+    ) << "a token pair needs a read-write session";
     EXPECT_EQ(CK_INVALID_HANDLE, obj);
     PrivateTemplate session(CKK_RSA, CKA_SIGN, CK_FALSE, "ro");
     EXPECT_CKR_OK(
