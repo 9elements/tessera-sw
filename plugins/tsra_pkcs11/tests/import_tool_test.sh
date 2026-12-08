@@ -166,7 +166,9 @@ refused()
     n="$(objects "$3")"
     check "$1: no object is left" test "$n" -eq 0
 }
-import 9999 "$WORK/p256.pem" --usage sign --label bad-pin
+wrong_pin=9999
+[ "$PIN" != "$wrong_pin" ] || wrong_pin=8888
+import "$wrong_pin" "$WORK/p256.pem" --usage sign --label bad-pin
 refused "a wrong PIN" 'C_Login failed' bad-pin
 head -c 257 /dev/zero | tr '\0' 1 > "$WORK/long-pin"
 run_tool "$WORK/long-pin" "$WORK/p256.pem" --usage sign --label bad-long-pin
