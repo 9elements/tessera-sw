@@ -32,21 +32,18 @@ static const CK_BYTE OID_RSA_ENCRYPTION[] = {
 };
 _Static_assert(sizeof(OID_RSA_ENCRYPTION) == OID_RSA_ENCRYPTION_LEN, "the OID's content length");
 
-/* The usages each half states as FALSE when the caller leaves them out. */
-static const CK_ATTRIBUTE_TYPE PRIV_OTHER_USAGES[] = { CKA_DECRYPT,
-                                                       CKA_SIGN,
-                                                       CKA_SIGN_RECOVER,
-                                                       CKA_DERIVE };
-static const CK_ATTRIBUTE_TYPE PUB_OTHER_USAGES[] = { CKA_ENCRYPT,
-                                                      CKA_VERIFY,
-                                                      CKA_VERIFY_RECOVER,
-                                                      CKA_DERIVE };
-
-_Static_assert(
-    (sizeof(PRIV_OTHER_USAGES) / sizeof(PRIV_OTHER_USAGES[0])) ==
-        (sizeof(PUB_OTHER_USAGES) / sizeof(PUB_OTHER_USAGES[0])),
-    "both halves append the same number of usage defaults"
-);
+/* The usages each half states as FALSE when the caller leaves them out: the
+ * private half's, each with the public half's counterpart. */
+static const struct
+{
+    CK_ATTRIBUTE_TYPE priv;
+    CK_ATTRIBUTE_TYPE pub;
+} OTHER_USAGES[] = {
+    { CKA_DECRYPT, CKA_ENCRYPT },
+    { CKA_SIGN, CKA_VERIFY },
+    { CKA_SIGN_RECOVER, CKA_VERIFY_RECOVER },
+    { CKA_DERIVE, CKA_DERIVE },
+};
 
 CK_RV tsra_pkcs11_unwrap_params_check(const CK_MECHANISM *mech, tsra_pkcs11_rsa_aes_params *out)
 {
@@ -576,15 +573,15 @@ CK_RV tsra_pkcs11_unwrapping_half_build(
     {
         tsra_pkcs11_tmpl_append(full, &k, tmpl, count, defaults[i]);
     }
-    const CK_ATTRIBUTE_TYPE *others = priv ? PRIV_OTHER_USAGES : PUB_OTHER_USAGES;
-    for (size_t i = 0; i < (sizeof(PUB_OTHER_USAGES) / sizeof(PUB_OTHER_USAGES[0])); i++)
+    for (size_t i = 0; i < (sizeof(OTHER_USAGES) / sizeof(OTHER_USAGES[0])); i++)
     {
+        CK_ATTRIBUTE_TYPE other = priv ? OTHER_USAGES[i].priv : OTHER_USAGES[i].pub;
         tsra_pkcs11_tmpl_append(
             full,
             &k,
             tmpl,
             count,
-            (CK_ATTRIBUTE){ others[i], &fill->bfalse, sizeof(fill->bfalse) }
+            (CK_ATTRIBUTE){ other, &fill->bfalse, sizeof(fill->bfalse) }
         );
     }
     if (priv)

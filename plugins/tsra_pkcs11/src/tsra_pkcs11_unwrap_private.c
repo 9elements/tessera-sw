@@ -46,25 +46,21 @@ _Static_assert(
 /* The RSA sizes the device unwraps, smallest first. */
 static const CK_ULONG RSA_SIZES[] = { RSA_MIN_KEY_BITS, RSA_MID_KEY_BITS, RSA_MAX_KEY_BITS };
 
-/* The usages of a private key and, at the same index, the public key's
- * counterpart. A device key pair has exactly one of them. */
-static const CK_ATTRIBUTE_TYPE PRIV_USAGES[] = { CKA_SIGN,
-                                                 CKA_DECRYPT,
-                                                 CKA_SIGN_RECOVER,
-                                                 CKA_UNWRAP,
-                                                 CKA_DERIVE };
-static const CK_ATTRIBUTE_TYPE PUB_USAGES[] = { CKA_VERIFY,
-                                                CKA_ENCRYPT,
-                                                CKA_VERIFY_RECOVER,
-                                                CKA_WRAP,
-                                                CKA_DERIVE };
+/* The usages of a private key, each with the public key's counterpart. A
+ * device key pair has exactly one of them. */
+static const struct
+{
+    CK_ATTRIBUTE_TYPE priv;
+    CK_ATTRIBUTE_TYPE pub;
+} USAGES[] = {
+    { CKA_SIGN, CKA_VERIFY },
+    { CKA_DECRYPT, CKA_ENCRYPT },
+    { CKA_SIGN_RECOVER, CKA_VERIFY_RECOVER },
+    { CKA_UNWRAP, CKA_WRAP },
+    { CKA_DERIVE, CKA_DERIVE },
+};
 
-#define USAGE_COUNT (sizeof(PRIV_USAGES) / sizeof(PRIV_USAGES[0]))
-
-_Static_assert(
-    USAGE_COUNT == (sizeof(PUB_USAGES) / sizeof(PUB_USAGES[0])),
-    "every private usage has its public counterpart"
-);
+#define USAGE_COUNT (sizeof(USAGES) / sizeof(USAGES[0]))
 
 /* The public values an RSA private key repeats: the modulus and the public
  * exponent (an EC private key repeats one, CKA_EC_PARAMS). */
@@ -475,7 +471,7 @@ CK_RV tsra_pkcs11_unwrap_private_build(
             &k,
             tmpl,
             count,
-            (CK_ATTRIBUTE){ PRIV_USAGES[i], &fill->bfalse, sizeof(fill->bfalse) }
+            (CK_ATTRIBUTE){ USAGES[i].priv, &fill->bfalse, sizeof(fill->bfalse) }
         );
     }
     /* Refused by the check as inputs, so always appended; PKCS#11 defines the
@@ -528,8 +524,8 @@ CK_RV tsra_pkcs11_unwrap_private_build(
     }
     for (size_t i = 0; i < USAGE_COUNT; i++)
     {
-        CK_BBOOL *on = (PRIV_USAGES[i] == t->usage) ? &fill->btrue : &fill->bfalse;
-        pub_full[k++] = (CK_ATTRIBUTE){ PUB_USAGES[i], on, sizeof(*on) };
+        CK_BBOOL *on = (USAGES[i].priv == t->usage) ? &fill->btrue : &fill->bfalse;
+        pub_full[k++] = (CK_ATTRIBUTE){ USAGES[i].pub, on, sizeof(*on) };
     }
     if (t->key_type == CKK_RSA)
     {
