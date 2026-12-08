@@ -83,6 +83,11 @@ static const CK_ATTRIBUTE_TYPE TYPES[] = {
     CKA_EC_POINT,
     CKA_DERIVE,
     CKA_VERIFY,
+    CKA_ALWAYS_AUTHENTICATE,
+    CKA_SIGN_RECOVER,
+    CKA_VERIFY_RECOVER,
+    CKA_PUBLIC_KEY_INFO,
+    CKA_NEVER_EXTRACTABLE,
 };
 
 #define TYPE_INDEX_MASK 0x7Fu
@@ -323,25 +328,37 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         __builtin_trap();
     }
 
-    /* The input as CK_RSA_PKCS_PSS_PARAMS and CK_RSA_PKCS_OAEP_PARAMS, the
-     * OAEP label a slice of it. */
-    CK_RSA_PKCS_PSS_PARAMS pss;
-    bool is_pss = false;
-    if (size >= sizeof(pss))
+    /* The input as CK_RSA_PKCS_PSS_PARAMS on each signing mechanism: a PSS
+     * mechanism that takes it reports PSS, PKCS#1 v1.5 takes no parameter. */
+    static const CK_MECHANISM_TYPE SIGN[] = {
+        CKM_RSA_PKCS_PSS,        CKM_SHA1_RSA_PKCS_PSS,   CKM_SHA224_RSA_PKCS_PSS,
+        CKM_SHA256_RSA_PKCS_PSS, CKM_SHA384_RSA_PKCS_PSS, CKM_SHA512_RSA_PKCS_PSS,
+        CKM_SHA256_RSA_PKCS,
+    };
+    for (size_t m = 0;
+         (size >= sizeof(CK_RSA_PKCS_PSS_PARAMS)) && (m < (sizeof(SIGN) / sizeof(SIGN[0])));
+         m++)
     {
-        CK_MECHANISM m = { CKM_RSA_PKCS_PSS, (void *)data, sizeof(pss) };
-        if ((tsra_pkcs11_sign_params_check(&m, &pss, &is_pss) == CKR_OK) && !is_pss)
+        CK_RSA_PKCS_PSS_PARAMS pss;
+        bool is_pss = false;
+        CK_MECHANISM mech = { SIGN[m], (void *)data, sizeof(pss) };
+        if ((tsra_pkcs11_sign_params_check(&mech, &pss, &is_pss) == CKR_OK) &&
+            (is_pss != (SIGN[m] != CKM_SHA256_RSA_PKCS)))
         {
             __builtin_trap();
         }
     }
+
+    /* The input as CK_RSA_PKCS_OAEP_PARAMS, the label a slice of it whose
+     * length comes from another byte than the MGF, so that every MGF meets
+     * every label length. */
     CK_RSA_PKCS_OAEP_PARAMS op;
     memset(&op, 0, sizeof(op));
     op.hashAlg = PRFS[data[1] % (sizeof(PRFS) / sizeof(PRFS[0]))];
     op.mgf = data[0] % (CKG_MGF1_SHA512 + 1);
     op.source = ((flags & 1u) != 0) ? CKZ_DATA_SPECIFIED : 0;
     op.pSourceData = ((flags & NULL_VALUE_BIT) != 0) ? NULL : (CK_BYTE_PTR)data;
-    op.ulSourceDataLen = (salt_len <= size) ? salt_len : size;
+    op.ulSourceDataLen = (info_len <= size) ? info_len : size;
     tsra_pkcs11_oaep_params oaep;
     if ((tsra_pkcs11_oaep_params_check(&op, sizeof(op), &oaep) == CKR_OK) &&
         ((oaep.label == NULL) != (oaep.label_len == 0)))
