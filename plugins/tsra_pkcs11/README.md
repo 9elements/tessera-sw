@@ -380,9 +380,10 @@ the spec requires). Implemented so far:
   An HSM usually removes the padding inside the device, in constant time.
 - **OAEP encryption with a label leaks the label.** The SDK copies a
   non-empty label for OpenSSL and never frees the copy, so every encryption
-  with a label, a size query included, loses the label's length in memory
-  until the SDK frees it. Encryption without a label loses nothing. The
-  functional tests under ASan suppress this one leak (`tests/lsan.supp`).
+  with a label loses the label's length in memory until the SDK frees it.
+  The module answers size queries without the SDK, so they lose nothing;
+  neither does encryption without a label. The functional tests under ASan
+  suppress this one leak (`tests/lsan.supp`).
 - **PSS and OAEP run MGF1 of their own hash.** The SDK takes PSS's MGF as
   given and then uses MGF1 with the signature hash, and runs OAEP only with
   MGF1 of the OAEP hash, SHA-2 only. So a PSS `mgf` other than MGF1 of
