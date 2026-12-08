@@ -37,8 +37,6 @@ size_t max_msg(size_t bits, CK_MECHANISM_TYPE hash)
     return (bits / 8) - (2 * host::digest(hash_name(hash), {}).size()) - kOaepFixed;
 }
 
-/// A byte no result has, to see what a call wrote.
-
 /// The hash mechanism of an OpenSSL digest name.
 CK_MECHANISM_TYPE hash_of(const std::string &md)
 {
