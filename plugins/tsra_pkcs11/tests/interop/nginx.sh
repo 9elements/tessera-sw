@@ -112,6 +112,7 @@ env TSRA_PKCS11_DEBUG;
 env TSRA_PKCS11_ID;
 env TSRA_PKCS11_OBK_PATH;
 env TSRA_PKCS11_PERSIST;
+env TSRA_PKCS11_PIN;
 env TSRA_PKCS11_STORE_DIR;
 events {}
 http {
@@ -151,17 +152,19 @@ echo "== TLS 1.3 handshakes =="
 # check <key> <port> <signature algorithm curl reports>
 check()
 {
-    local before after
+    local before after status=0
     before="$(grep -c 'Calling C_SignInit' "$WORK/provider.log" || true)"
-    curl -sS -v --max-time 30 --tlsv1.3 --cacert "$WORK/$1.crt" --resolve "localhost:$2:127.0.0.1" \
-        "https://localhost:$2/" > "$WORK/$1.body" 2> "$WORK/$1.curl" || true
+    # The client without the token's configuration: only nginx loads the module.
+    OPENSSL_CONF=/dev/null curl -sS -v --max-time 30 --tlsv1.3 --cacert "$WORK/$1.crt" \
+        --resolve "localhost:$2:127.0.0.1" "https://localhost:$2/" > "$WORK/$1.body" \
+        2> "$WORK/$1.curl" || status=$?
     after="$(grep -c 'Calling C_SignInit' "$WORK/provider.log" || true)"
-    grep -E 'SSL connection using|subject:' "$WORK/$1.curl"
+    grep -E 'SSL connection using|subject:' "$WORK/$1.curl" || true
     cat "$WORK/$1.body"
-    if ! grep -q "SSL connection using TLSv1.3 / .* / $3" "$WORK/$1.curl" ||
+    if [ "$status" -ne 0 ] || ! grep -q "SSL connection using TLSv1.3 / .* / $3" "$WORK/$1.curl" ||
         ! grep -q 'served with a token key' "$WORK/$1.body"; then
         cat "$WORK/$1.curl" "$WORK/error.log"
-        echo "(no TLS 1.3 handshake with the $1 key)"
+        echo "(no TLS 1.3 handshake with the $1 key, curl status $status)"
         exit 1
     fi
     [ "$after" -gt "$before" ] || { echo "(the $1 handshake was not signed on the token)"; exit 1; }

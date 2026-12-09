@@ -138,6 +138,8 @@ jobs:
   interop:
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
+    # The checks start servers; one that hangs must not hold the runner.
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash

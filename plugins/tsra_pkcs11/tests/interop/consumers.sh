@@ -18,8 +18,9 @@
 #                                     with an EC key generated to sign only
 #                                     (its key-usage flags); NSS's default EC
 #                                     key, which also derives, an RSA key and
-#                                     a PKCS#12 import are refused, and no key
-#                                     but the EC one is left on the token
+#                                     a PKCS#12 import are refused, and no
+#                                     private key but the EC one is left on
+#                                     the token
 #   consumers.sh p11-kit <module.so>  the module registered in a private
 #                                     p11-kit configuration (as root, in the
 #                                     system's, for the run) shows in
@@ -60,24 +61,45 @@ expect()
     grep -q -E "$2" "$1" || { cat "$1"; echo "consumers $CHECK: $3" >&2; exit 1; }
 }
 
+# run ok|refused <file> <command...>: the command with its output in the
+# file (appended). It must exit 0 (ok), or fail with a status of its own
+# (refused): 128 plus a signal number is a crash, at the module's C_Finalize
+# for one, after the output a check reads.
+run()
+{
+    local want="$1" out="$2" status=0
+    shift 2
+    "$@" >> "$out" 2>&1 || status=$?
+    if [ "$want" = ok ] && [ "$status" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$want" = refused ] && [ "$status" -ne 0 ] &&
+        { [ "$status" -le 128 ] || [ "$status" -gt 192 ]; }; then
+        return 0
+    fi
+    cat "$out"
+    echo "consumers $CHECK: $1 exited with status $status" >&2
+    exit 1
+}
+
 case "$CHECK" in
     gnutls)
         [ -f "$SPY" ] || { echo "consumers gnutls: no pkcs11-spy at $SPY" >&2; exit 1; }
         export GNUTLS_PIN="$PIN"
         url="pkcs11:token=${TOKEN// /%20}"
-        p11tool --provider "$MOD" --list-tokens > "$WORK/tokens" 2>&1 || true
+        run ok "$WORK/tokens" p11tool --provider "$MOD" --list-tokens
         cat "$WORK/tokens"
         expect "$WORK/tokens" "Label: $TOKEN" "p11tool does not list the token"
         # GnuTLS asks for a signing key only, which the token makes.
-        p11tool --provider "$MOD" --login --generate-privkey ECDSA --curve secp256r1 \
-            --label gnutls-ec --id 01 "$url" > "$WORK/keygen" 2>&1 || true
+        run ok "$WORK/keygen" p11tool --provider "$MOD" --login --generate-privkey ECDSA \
+            --curve secp256r1 --label gnutls-ec --id 01 "$url"
         cat "$WORK/keygen"
         expect "$WORK/keygen" 'BEGIN PUBLIC KEY' "p11tool did not generate an EC key"
         key="$url;object=gnutls-ec;type=private"
         printf 'cn = localhost\ndns_name = localhost\nexpiration_days = 1\ntls_www_server\nsigning_key\n' \
             > "$WORK/template"
-        certtool --provider "$MOD" --generate-self-signed --load-privkey "$key" \
-            --template "$WORK/template" --outfile "$WORK/cert.pem" > "$WORK/certtool" 2>&1 || true
+        run ok "$WORK/certtool" certtool --provider "$MOD" --generate-self-signed \
+            --load-privkey "$key" --template "$WORK/template" --outfile "$WORK/cert.pem"
         expect "$WORK/cert.pem" 'BEGIN CERTIFICATE' "certtool did not sign a certificate on the token"
         port=""
         while [ -z "$port" ]; do
@@ -108,9 +130,12 @@ case "$CHECK" in
         kill -0 "$SERVER_PID" 2> /dev/null ||
             { cat "$WORK/server"; echo "consumers gnutls: gnutls-serv died" >&2; exit 1; }
         kill "$SERVER_PID"
-        wait "$SERVER_PID" || true
+        status=0
+        wait "$SERVER_PID" || status=$?
         SERVER_PID=""
         expect "$WORK/server" '^Exiting via signal 15$' "gnutls-serv did not shut down cleanly"
+        [ "$status" -eq 1 ] ||
+            { cat "$WORK/server"; echo "consumers gnutls: gnutls-serv stopped with status $status" >&2; exit 1; }
         ;;
     nss)
         db="sql:$WORK/db"
@@ -118,40 +143,41 @@ case "$CHECK" in
         printf '%s\n' "$PIN" > "$WORK/pin"
         head -c 2048 /dev/urandom > "$WORK/noise" # certutil's seed file
         certutil -N -d "$db" --empty-password
-        modutil -dbdir "$db" -add tsra -libfile "$MOD" -force > "$WORK/modutil" 2>&1 || true
-        modutil -dbdir "$db" -list >> "$WORK/modutil" 2>&1 || true
+        run ok "$WORK/modutil" modutil -dbdir "$db" -add tsra -libfile "$MOD" -force
+        run ok "$WORK/modutil" modutil -dbdir "$db" -list
         sed -n '/tsra/,/status/p' "$WORK/modutil"
         expect "$WORK/modutil" 'Module "tsra" added to database' "modutil did not add the module"
         expect "$WORK/modutil" 'status: loaded' "NSS did not load the module"
-        # request <name> <certutil key options...>: a certificate request with
-        # a key certutil generates on the token.
+        # request ok|refused <name> <certutil key options...>: a certificate
+        # request with a key certutil generates on the token.
         request()
         {
-            local name="$1"
-            shift
-            certutil -R -d "$db" -h "$TOKEN" -f "$WORK/pin" -z "$WORK/noise" -s "CN=nss-$name" \
-                -o "$WORK/$name.req" "$@" > "$WORK/$name.log" 2>&1 || true
+            local want="$1" name="$2"
+            shift 2
+            run "$want" "$WORK/$name.log" certutil -R -d "$db" -h "$TOKEN" -f "$WORK/pin" \
+                -z "$WORK/noise" -s "CN=nss-$name" -o "$WORK/$name.req" "$@"
             sed 's/^/  /' "$WORK/$name.log"
         }
-        request ec -k ec -q nistp256 --keyOpFlagsOn sign --keyOpFlagsOff derive
+        request ok ec -k ec -q nistp256 --keyOpFlagsOn sign --keyOpFlagsOff derive
         openssl req -inform DER -in "$WORK/ec.req" -verify -noout > "$WORK/ec.verify" 2>&1 || true
         expect "$WORK/ec.verify" 'verify OK' "no request signed by a token EC key that signs only"
-        request ec-both -k ec -q nistp256
+        request refused ec-both -k ec -q nistp256
         expect "$WORK/ec-both.log" 'unable to generate key' "an EC key that also derives was not refused"
-        request rsa -k rsa -g 2048
+        request refused rsa -k rsa -g 2048
         expect "$WORK/rsa.log" 'unable to generate key' "RSA key generation was not refused"
         openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/p12.key" -subj /CN=nss-p12 -days 1 \
             -out "$WORK/p12.crt" 2> /dev/null
         openssl pkcs12 -export -inkey "$WORK/p12.key" -in "$WORK/p12.crt" -passout pass:p12 \
             -out "$WORK/key.p12"
-        pk12util -i "$WORK/key.p12" -d "$db" -h "$TOKEN" -k "$WORK/pin" -W p12 > "$WORK/pk12util" 2>&1 || true
+        run refused "$WORK/pk12util" pk12util -i "$WORK/key.p12" -d "$db" -h "$TOKEN" \
+            -k "$WORK/pin" -W p12
         cat "$WORK/pk12util"
         expect "$WORK/pk12util" 'SEC_ERROR_PKCS12_UNABLE_TO_IMPORT_KEY' "the PKCS#12 key import was not refused"
-        certutil -K -d "$db" -h "$TOKEN" -f "$WORK/pin" > "$WORK/keys" 2>&1 || true
+        run ok "$WORK/keys" certutil -K -d "$db" -h "$TOKEN" -f "$WORK/pin"
         cat "$WORK/keys"
         expect "$WORK/keys" '^< *0> ec ' "the EC key is not on the token"
         [ "$(grep -c -E '^< *[0-9]+> ' "$WORK/keys" || true)" -eq 1 ] ||
-            { echo "consumers nss: the token holds a key other than the EC one" >&2; exit 1; }
+            { echo "consumers nss: the token holds a private key other than the EC one" >&2; exit 1; }
         ;;
     p11-kit)
         # p11-kit reads a user's modules from $HOME/.config/pkcs11/modules,
@@ -169,11 +195,11 @@ case "$CHECK" in
         mkdir -p "$dir"
         MODULE_FILE="$dir/$name.module"
         printf 'module: %s\n' "$MOD" > "$MODULE_FILE"
-        HOME="$WORK/home" p11-kit list-modules > "$WORK/modules" 2>&1 || true
+        HOME="$WORK/home" run ok "$WORK/modules" p11-kit list-modules
         sed -n "/^module: $name\$/,/^module: /p" "$WORK/modules"
         expect "$WORK/modules" "^module: $name\$" "p11-kit does not list the module"
         expect "$WORK/modules" "^ +token: $TOKEN\$" "p11-kit does not show the token"
-        HOME="$WORK/home" p11tool --list-tokens > "$WORK/tokens" 2>&1 || true
+        HOME="$WORK/home" run ok "$WORK/tokens" p11tool --list-tokens
         expect "$WORK/tokens" "Module: $MOD" "p11tool does not find the token through p11-kit"
         ;;
     *)
