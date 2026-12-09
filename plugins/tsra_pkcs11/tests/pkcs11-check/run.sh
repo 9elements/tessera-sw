@@ -63,6 +63,10 @@ mapfile -t NAMES < <(
 
 # --- 1. The pinned tool, patched --------------------------------------------
 mkdir -p "$WORK"
+# The default lies in a shared temporary directory: use the work directory
+# only if it is ours and not a link, then keep it to ourselves.
+{ [ ! -L "$WORK" ] && [ -O "$WORK" ]; } || fail "$WORK is a link or another user's directory"
+chmod 700 "$WORK"
 WORK="$(cd "$WORK" && pwd)"
 VENV="$WORK/venv"
 STAMP="$(cat "$HERE/requirements.txt" "$HERE"/*.patch | sha256sum | cut -d' ' -f1)-$PIP_SHA256"

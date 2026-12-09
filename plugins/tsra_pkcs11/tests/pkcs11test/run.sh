@@ -58,6 +58,10 @@ mapfile -t NAMES < <(
 
 # --- 2. Source at the pinned revision, fixture patches applied --------------
 mkdir -p "$WORK"
+# The default lies in a shared temporary directory: use the work directory
+# only if it is ours and not a link, then keep it to ourselves.
+{ [ ! -L "$WORK" ] && [ -O "$WORK" ]; } || fail "$WORK is a link or another user's directory"
+chmod 700 "$WORK"
 if [ ! -d "$SRC/.git" ]; then
     # A half-made clone would poison every later run; take it with us.
     git clone -q "$REPO" "$SRC" || { rm -rf "$SRC"; fail "cannot clone $REPO"; }

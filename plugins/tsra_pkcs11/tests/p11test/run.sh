@@ -52,6 +52,10 @@ MOD="$(cd "$(dirname "$MOD")" && pwd)/$(basename "$MOD")"
 IMPORT="${TSRA_PKCS11_IMPORT:-$(dirname "$MOD")/tsra_pkcs11_import}"
 [ -x "$IMPORT" ] || fail "no import tool at $IMPORT (cargo build -p tsra_pkcs11 builds it)"
 mkdir -p "$WORK"
+# The default lies in a shared temporary directory: use the work directory
+# only if it is ours and not a link, then keep it to ourselves.
+{ [ ! -L "$WORK" ] && [ -O "$WORK" ]; } || fail "$WORK is a link or another user's directory"
+chmod 700 "$WORK"
 WORK="$(cd "$WORK" && pwd)"
 
 echo "== p11test from OpenSC $VERSION =="
