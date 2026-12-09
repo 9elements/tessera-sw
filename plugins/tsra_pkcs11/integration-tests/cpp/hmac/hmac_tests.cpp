@@ -29,7 +29,6 @@
 #include <vector>
 
 #include "tsra_pkcs11_digest.h"
-#include "tsra_pkcs11_key.h"
 #include "tsra_pkcs11_template.h"
 #include "utils/aes_helpers.hpp"
 #include "utils/derive_helpers.hpp"
@@ -57,6 +56,9 @@ const host::Bytes kInfo = { 'h', 'm', 'a', 'c' };
 constexpr size_t kMsgLen = 300;
 constexpr size_t kShortMsg = 1;
 constexpr size_t kMidMsg = 100;
+/// The most bytes the device's HMAC command takes, stated here and not taken
+/// from the module, so that a module limit that drifts from it fails a test.
+constexpr size_t kMaxMsg = 1024;
 
 /// Part sizes: one that divides no block, and SHA-256's block.
 constexpr size_t kOddPart = 7;
@@ -206,7 +208,7 @@ TEST_F(hmac, tags_match_the_host_over_a_known_chain_in_device_byte_order)
         CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
         host::Bytes value;
         ASSERT_NO_FATAL_FAILURE(chain_key(c, &key, &value));
-        for (size_t len : { size_t{ 0 }, kShortMsg, kMidMsg, size_t{ HMAC_MAX_DATA_LEN } })
+        for (size_t len : { size_t{ 0 }, kShortMsg, kMidMsg, kMaxMsg })
         {
             SCOPED_TRACE(std::to_string(len) + " bytes");
             host::Bytes msg = pattern(len);
@@ -260,8 +262,8 @@ TEST_F(hmac, multi_part_matches_the_host_for_every_split)
 
 TEST_F(hmac, a_message_over_1024_bytes_is_data_len_range_and_ends_the_operation)
 {
-    host::Bytes full = pattern(HMAC_MAX_DATA_LEN);
-    host::Bytes over = pattern(HMAC_MAX_DATA_LEN + 1);
+    host::Bytes full = pattern(kMaxMsg);
+    host::Bytes over = pattern(kMaxMsg + 1);
     for (const Chain &c : kChains)
     {
         SCOPED_TRACE(c.md);
@@ -276,7 +278,7 @@ TEST_F(hmac, a_message_over_1024_bytes_is_data_len_range_and_ends_the_operation)
         std::vector<CK_BYTE> got;
         ASSERT_CKR_OK(sign_oneshot(s_, c.mech, key, full, got));
         EXPECT_EQ(host::hmac(c.md, value, full), got) << "1024 bytes are taken in one call";
-        ASSERT_CKR_OK(sign_parts(s_, c.mech, key, full, { HMAC_MAX_DATA_LEN - 1, 0, 1, 0 }, got))
+        ASSERT_CKR_OK(sign_parts(s_, c.mech, key, full, { kMaxMsg - 1, 0, 1, 0 }, got))
             << "an empty part after the limit is reached is still taken";
         EXPECT_EQ(host::hmac(c.md, value, full), got) << "1024 bytes are taken in parts";
 
@@ -310,10 +312,9 @@ TEST_F(hmac, a_message_over_1024_bytes_is_data_len_range_and_ends_the_operation)
         for (bool sign : { true, false })
         {
             SCOPED_TRACE(sign ? "sign" : "verify");
-            for (const std::vector<size_t> &parts :
-                 { std::vector<size_t>{ HMAC_MAX_DATA_LEN - 1, 2 },
-                   std::vector<size_t>{ HMAC_MAX_DATA_LEN, 1 },
-                   std::vector<size_t>{ HMAC_MAX_DATA_LEN + 1 } })
+            for (const std::vector<size_t> &parts : { std::vector<size_t>{ kMaxMsg - 1, 2 },
+                                                      std::vector<size_t>{ kMaxMsg, 1 },
+                                                      std::vector<size_t>{ kMaxMsg + 1 } })
             {
                 ASSERT_CKR_OK(
                     sign ? p11()->C_SignInit(s_, &m, key) : p11()->C_VerifyInit(s_, &m, key)
@@ -641,7 +642,7 @@ TEST_F(hmac, every_way_an_operation_ends_gives_its_device_key_back)
     host::Bytes value;
     ASSERT_NO_FATAL_FAILURE(chain_key(c, &key, &value));
     host::Bytes msg = pattern(kMsgLen);
-    host::Bytes over = pattern(HMAC_MAX_DATA_LEN + 1);
+    host::Bytes over = pattern(kMaxMsg + 1);
     std::vector<CK_BYTE> want = host::hmac(c.md, value, msg);
     std::vector<CK_BYTE> bad = flipped(want, 0, 0);
     CK_MECHANISM m = { c.mech, nullptr, 0 };
@@ -671,7 +672,7 @@ TEST_F(hmac, every_way_an_operation_ends_gives_its_device_key_back)
         { "part over the limit",
           [&] {
               ASSERT_CKR_OK(p11()->C_VerifyInit(s_, &m, key));
-              ASSERT_CKR_OK(p11()->C_VerifyUpdate(s_, over.data(), HMAC_MAX_DATA_LEN));
+              ASSERT_CKR_OK(p11()->C_VerifyUpdate(s_, over.data(), kMaxMsg));
               ASSERT_CKR(CKR_DATA_LEN_RANGE, p11()->C_VerifyUpdate(s_, over.data(), 1));
           } },
         { "update then cancel",
