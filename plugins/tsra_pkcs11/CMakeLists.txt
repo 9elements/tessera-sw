@@ -127,6 +127,7 @@ add_executable(tsra_pkcs11_import ./tools/tsra_pkcs11_import.c)
 target_include_directories(tsra_pkcs11_import PRIVATE ./include/pkcs11-v3.1 ./src)
 target_include_directories(tsra_pkcs11_import PRIVATE ${OPENSSL_INCLUDE_DIR})
 target_link_libraries(tsra_pkcs11_import PRIVATE ${OPENSSL_CRYPTO_LIBRARY} ${CMAKE_DL_LIBS})
+install(TARGETS tsra_pkcs11_import RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if (DEFINED TSRA_TARGET_DIR)
     add_custom_command(

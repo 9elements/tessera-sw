@@ -10,10 +10,11 @@
 # that usage alone, a P-256 key stored with a compressed point, explicit
 # parameters and no public key signing); the tool reports the ID it was
 # given, a 300-byte one included, or the one the module chose; --blob writes
-# a blob of the length the module expects of the key. Refusals (exit 1, the
-# reason printed, no object left): a wrong PIN, a PIN line too long or with a
-# NUL byte, a file without a key, an encrypted key, RSA-1024, an RSA-2048 key
-# of three primes, P-224, Ed25519 and a usage that does not suit the key.
+# an owner-only blob of the length the module expects of the key. Refusals
+# (exit 1, the reason printed, no object left): a wrong PIN, a PIN line too
+# long or with a NUL byte, a file without a key, an encrypted key (an empty
+# passphrase too), RSA-1024, an RSA-2048 key of three primes or with a 5-byte
+# public exponent, P-224, Ed25519 and a usage that does not suit the key.
 # Usage errors (exit 2): a missing usage, --blob with a usage, an ID that is
 # not hex and a slot that is not a number.
 #
@@ -80,7 +81,7 @@ import()
 objects()
 {
     pkcs11-tool --module "$MOD" --login --pin "$PIN" --list-objects > "$WORK/list" 2>&1 ||
-        { cat "$WORK/list"; echo "import_tool_test: cannot list the token's objects" >&2; exit 1; }
+        { cat "$WORK/list" >&2; echo "import_tool_test: cannot list the token's objects" >&2; exit 1; }
     grep -c "label: *$1\$" "$WORK/list" || true
 }
 
@@ -124,8 +125,9 @@ import "$PIN" "$WORK/rsa3072.pem" --usage decrypt --label imp-oaep --id 0a03
 check "an RSA-3072 key imports to decrypt" test "$STATUS" -eq 0
 openssl pkeyutl -encrypt -inkey "$WORK/rsa3072.pem" -pkeyopt rsa_padding_mode:oaep \
     -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -in "$WORK/msg" -out "$WORK/msg.enc"
+oaep_status=0
 p11 --decrypt --mechanism RSA-PKCS-OAEP --hash-algorithm SHA256 --mgf MGF1-SHA256 \
-    --id 0a03 -i "$WORK/msg.enc" -o "$WORK/msg.dec" > "$WORK/oaep" 2>&1 || true
+    --id 0a03 -i "$WORK/msg.enc" -o "$WORK/msg.dec" > "$WORK/oaep" 2>&1 || oaep_status=$?
 if grep -q 'source_type=0' "$WORK/oaep"; then
     # OpenSC before 0.26 passes no OAEP source; PKCS#11 and the token need
     # CKZ_DATA_SPECIFIED.
@@ -133,13 +135,15 @@ if grep -q 'source_type=0' "$WORK/oaep"; then
     SKIPS=$((SKIPS + 1))
 else
     check "the RSA key decrypts the host's OAEP message on the token" \
-        cmp -s "$WORK/msg" "$WORK/msg.dec"
+        test "$oaep_status" -eq 0 -a -s "$WORK/msg.dec"
+    check "the decrypted message is the host's" cmp -s "$WORK/msg" "$WORK/msg.dec"
 fi
 
 host_key EC p521 -pkeyopt ec_paramgen_curve:P-521
 import "$PIN" "$WORK/p521.pem" --usage derive --label imp-derive --id 0a04
 check "a P-521 key imports to derive" test "$STATUS" -eq 0
-p11 --list-objects --type privkey --id 0a04 > "$WORK/derive" 2> /dev/null || true
+p11 --list-objects --type privkey --id 0a04 > "$WORK/derive" 2>&1 ||
+    { cat "$WORK/derive" >&2; echo "import_tool_test: cannot list the derive key" >&2; exit 1; }
 check "the EC key derives and does nothing else" grep -q 'Usage: *derive$' "$WORK/derive"
 
 host_key EC p256 -pkeyopt ec_paramgen_curve:P-256
@@ -153,10 +157,15 @@ check "a key imports with a 300-byte ID" test "$STATUS" -eq 0
 check "the tool reports the 300-byte ID" grep -q "with ID $long_id\$" "$WORK/out"
 n="$(objects imp-long-id)"
 check "the 300-byte ID import leaves a private and a public key" test "$n" -eq 2
+# The RSA-OAEP of the key-encryption key under the partition's RSA-2048 key
+# (256 bytes), then the 138-byte PKCS#8 P-256 key wrapped with RFC 5649
+# (padded to 144, plus 8).
+P256_BLOB_LEN=408
 import "$PIN" "$WORK/p256.pem" --blob "$WORK/p256.blob"
 check "--blob writes the wrapped key" test "$STATUS" -eq 0
-check "the P-256 blob has the length the module expects of a P-256 key (408 bytes)" \
-    test "$(stat -c %s "$WORK/p256.blob")" -eq 408
+check "the P-256 blob has the length the module expects of a P-256 key ($P256_BLOB_LEN bytes)" \
+    test "$(stat -c %s "$WORK/p256.blob")" -eq "$P256_BLOB_LEN"
+check "the blob is the owner's alone" test "$(stat -c %a "$WORK/p256.blob")" = 600
 openssl ec -in "$WORK/p256.pem" -conv_form compressed -param_enc explicit -no_public \
     -out "$WORK/p256-odd.pem" 2> /dev/null
 import "$PIN" "$WORK/p256-odd.pem" --usage sign --label imp-odd --id 0a05
@@ -195,12 +204,18 @@ refused "a file without a key" 'holds no PEM private key' bad-pem
 openssl pkey -in "$WORK/p256.pem" -aes256 -passout pass:secret -out "$WORK/enc.pem"
 import "$PIN" "$WORK/enc.pem" --usage sign --label bad-enc
 refused "an encrypted key" 'holds no PEM private key' bad-enc
+openssl pkey -in "$WORK/p256.pem" -aes256 -passout pass: -out "$WORK/enc-empty.pem"
+import "$PIN" "$WORK/enc-empty.pem" --usage sign --label bad-enc-empty
+refused "a key encrypted with an empty passphrase" 'holds no PEM private key' bad-enc-empty
 host_key RSA rsa1024 -pkeyopt rsa_keygen_bits:1024
 import "$PIN" "$WORK/rsa1024.pem" --usage sign --label bad-1024
 refused "an RSA-1024 key" 'RSA key of 1024 bits is not supported' bad-1024
 host_key RSA rsa3p -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3
 import "$PIN" "$WORK/rsa3p.pem" --usage sign --label bad-3p
 refused "an RSA-2048 key of three primes" 'more than two primes is not supported' bad-3p
+host_key RSA rsa-exp5 -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:4294967311
+import "$PIN" "$WORK/rsa-exp5.pem" --usage sign --label bad-exp
+refused "an RSA-2048 key with a 5-byte public exponent" 'public exponent of more than 4 bytes' bad-exp
 host_key EC p224 -pkeyopt ec_paramgen_curve:P-224
 import "$PIN" "$WORK/p224.pem" --usage sign --label bad-224
 refused "a P-224 key" 'curve secp224r1 is not supported' bad-224
@@ -224,8 +239,8 @@ usage_error()
 }
 import "$PIN" "$WORK/p256.pem" --label no-usage
 usage_error "a missing usage" '^usage:' no-usage
-import "$PIN" "$WORK/p256.pem" --blob "$WORK/other.blob" --usage sign
-usage_error "--blob with a usage" '^usage:' none
+import "$PIN" "$WORK/p256.pem" --blob "$WORK/other.blob" --usage sign --label bad-blob-usage
+usage_error "--blob with a usage" '^usage:' bad-blob-usage
 check "--blob with a usage writes no blob" test ! -e "$WORK/other.blob"
 import "$PIN" "$WORK/p256.pem" --usage sign --label bad-id --id 0g
 usage_error "an ID that is not hex" '--id 0g is not hex' bad-id

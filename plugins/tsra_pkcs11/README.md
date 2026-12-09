@@ -729,29 +729,34 @@ below. RSA key generation (`pkcs11-tool --keypairgen --key-type rsa:2048`,
 
 **The import tool.** `cargo build -p tsra_pkcs11` also builds
 `tsra_pkcs11_import` next to the module (`tools/tsra_pkcs11_import.c`). It
-reads an unencrypted PEM private key, RSA of 2048, 3072 or 4096 bits and two
-primes or EC on P-256, P-384 or P-521, wraps it for the partition's unwrapping
-key with `CKM_RSA_AES_KEY_WRAP` and calls `C_UnwrapKey`, which stores the
-private key and its public key as token objects. An EC key goes with its named
-curve and its uncompressed public point, whatever form the PEM holds:
+reads an unencrypted PEM private key, RSA of 2048, 3072 or 4096 bits with two
+primes and a public exponent of at most four bytes or EC on P-256, P-384 or
+P-521, wraps it for the partition's unwrapping key with
+`CKM_RSA_AES_KEY_WRAP` and calls `C_UnwrapKey`, which stores the private key
+and its public key as token objects. An EC key goes with its named curve and
+its uncompressed public point, whatever form the PEM holds:
 
 ```sh
-printf '%s\n' "$PIN" | tsra_pkcs11_import --module /path/to/tsra_pkcs11.so \
-    --key web.pem --usage sign --label web --id 02
+printf '%s\n' "$PIN" | TSRA_PKCS11_PERSIST=1 tsra_pkcs11_import \
+    --module /path/to/tsra_pkcs11.so --key web.pem --usage sign --label web --id 02
 ```
 
-The PIN is the first line of standard input, never an argument; a line
-longer than 256 bytes or with a NUL byte is refused. `--usage`
-is `sign` or `decrypt` for an RSA key and `sign` or `derive` for an EC key:
-a key does one of them (see Deviations), so a key that must do both is
-imported twice. Without `--id` both objects get the SHA-1 of the public key;
-the tool prints the ID either way. `--slot` names a slot other than the
-first. The key is in clear only in the tool's memory, and the tool wipes
-the copies it makes (the PKCS#8 key, the key-encryption key, the PIN); the
-PEM file stays the caller's to protect or delete. `--blob <file>` writes the
-wrapped key instead of unwrapping it, for an application that calls
-`C_UnwrapKey` itself. The tool exits 0 once the key is on the token, 1 when
-the import fails and 2 for a usage error.
+The key pair outlives the tool only in the file store (see Configuration);
+with the default memory store it is gone when the tool exits. The PIN is the
+first line of standard input, a pipe or a file but not a terminal, never an
+argument; a line longer than 256 bytes or with a NUL byte is refused.
+`--usage` is `sign` or `decrypt` for an RSA key and `sign` or `derive` for an
+EC key: a key does one of them (see Deviations), so a key that must do both
+is imported twice. Without `--id` both objects get the SHA-1 of the modulus
+or of the uncompressed EC point; the tool prints the ID either way. `--slot`
+names a slot other than the first. The key is in clear only in the tool's
+memory. The tool wipes the copies it holds (the PKCS#8 key, the
+key-encryption key, the PIN) and reads the PEM file and the PIN unbuffered;
+OpenSSL's PEM decoder and encoder free working copies without wiping them.
+The PEM file stays the caller's to protect or delete. `--blob <file>` writes
+the wrapped key to a new owner-only file instead of unwrapping it, for an
+application that calls `C_UnwrapKey` itself. The tool exits 0 once the key is
+on the token, 1 when the import fails and 2 for a usage error.
 
 **Certificates** are plain objects:
 `pkcs11-tool --login --write-object web.der --type cert --label web --id 02`.

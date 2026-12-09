@@ -20,33 +20,36 @@
  * in no process list. --blob writes the wrapped key to a file instead of
  * unwrapping it, for a caller that unwraps it itself (the conformance gate's
  * RSA fixture). Without --id the module names both objects by the SHA-1 of
- * the public key. The tool reports the ID, the given one or the one it reads
- * back; a failed read-back leaves it out of the report, not the key off the
- * token.
+ * the modulus or of the uncompressed EC point. The tool reports the ID, the
+ * given one or the one it reads back; a failed read-back leaves it out of
+ * the report, not the key off the token.
  *
- * Accepted keys: RSA of 2048, 3072 or 4096 bits and two primes, which sign or
- * decrypt, and EC on P-256, P-384 or P-521, which sign or derive: the sizes
- * and curves the device unwraps. The tool refuses anything else before it
- * loads the module, and an encrypted PEM too; decrypt it with `openssl pkey`
- * first. An EC key is wrapped with its named curve and its uncompressed
- * public point, whatever form the PEM holds.
+ * Accepted keys: RSA of 2048, 3072 or 4096 bits with two primes and a public
+ * exponent of at most 4 bytes, which sign or decrypt, and EC on P-256, P-384
+ * or P-521, which sign or derive: the keys the device unwraps. The tool
+ * refuses anything else before it loads the module, and an encrypted PEM too;
+ * decrypt it with `openssl pkey` first. An EC key is wrapped with its named
+ * curve and its uncompressed public point, whatever form the PEM holds.
  *
  * The key's plaintext exists only in this process, as it does in the PEM
  * file. The tool wipes the copies it holds (the PKCS#8 bytes, the
  * key-encryption key and the PIN) before it exits, and reads the key file and
  * standard input unbuffered, so no stdio buffer keeps the key or the PIN.
  * OpenSSL's PEM decoder and its encoder free working copies of the key
- * without wiping them, which no caller can change. The module takes its
- * device and store settings from the environment, as in every process that
- * loads it.
+ * without wiping them, which no caller can change. Standard input must not
+ * be a terminal, which would echo the PIN. The module takes its device and
+ * store settings from the environment, as in every process that loads it; the
+ * key pair outlives the tool only in the file store (TSRA_PKCS11_PERSIST=1).
  *
  * Exit status: 0 when the key is on the token (or the blob written), 1 when
  * the import fails, 2 for a usage error.
  */
 
 #include "tsra_pkcs11_compat.h"
+#include "tsra_pkcs11_key.h"
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <openssl/bn.h>
@@ -62,13 +65,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* The AES-256 key-encryption key. */
 #define KEK_BYTES 32
-/* The partition's unwrapping key: RSA-2048, so its modulus fits this. */
-#define UNWRAP_MODULUS_MAX 256
+/* Room for the unwrapping key's public exponent, which the device keeps to
+ * RSA_MAX_EXPONENT_BYTES. */
 #define EXPONENT_MAX 8
-#define UNWRAP_BITS 2048
 /* What RFC 5649 adds at most: padding to a semiblock, and one semiblock. */
 #define KWP_GROWTH 16
 /* A PIN line; the token's own limit (16 bytes) is the token's to enforce. */
@@ -81,7 +84,8 @@
     "                          --usage sign|decrypt|derive [--label <label>]\n"                    \
     "                          [--id <hex>] [--slot <id>]\n"                                       \
     "       tsra_pkcs11_import --module <module.so> --key <key.pem> --blob <out-file>\n"           \
-    "The PIN is read from the first line of standard input.\n"
+    "The PIN is read from the first line of standard input, a pipe or a file.\n"                   \
+    "The key outlives the tool only in the file store (TSRA_PKCS11_PERSIST=1).\n"
 
 /* Run one PKCS#11 call; on failure name the function and stop. */
 #define P11_CALL(name, call)                                                                       \
@@ -107,20 +111,21 @@
     } while (0)
 
 /* The RSA sizes and EC curves (as OpenSSL names them) the device unwraps. */
-static const int RSA_BITS[] = { 2048, 3072, 4096 };
+static const int RSA_BITS[] = { RSA_MIN_KEY_BITS, RSA_MID_KEY_BITS, RSA_MAX_KEY_BITS };
 static const char *const CURVES[] = { "prime256v1", "secp384r1", "secp521r1" };
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 /* Room for any curve name OpenSSL reports. */
 #define GROUP_NAME_MAX 64
 
-/* Refuses every passphrase prompt, so an encrypted PEM fails instead of blocking. */
+/* Refuses every passphrase prompt, so an encrypted PEM fails instead of blocking.
+ * A negative length refuses; 0 would be an empty passphrase. */
 static int no_passphrase(char *buf, int size, int rwflag, void *u)
 {
     (void)buf;
     (void)size;
     (void)rwflag;
     (void)u;
-    return 0;
+    return -1;
 }
 
 /*
@@ -185,12 +190,27 @@ static bool check_key(EVP_PKEY *key, const char *usage, CK_KEY_TYPE *type, CK_AT
             );
             return false;
         }
+        BIGNUM *exp = NULL;
+        int exp_bytes =
+            (EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_RSA_E, &exp) == 1) ? BN_num_bytes(exp) : 0;
+        BN_free(exp);
+        if ((exp_bytes == 0) || (exp_bytes > RSA_MAX_EXPONENT_BYTES))
+        {
+            fprintf(
+                stderr,
+                "tsra_pkcs11_import: an RSA public exponent of more than %d bytes is not "
+                "supported\n",
+                RSA_MAX_EXPONENT_BYTES
+            );
+            return false;
+        }
         *type = CKK_RSA;
     }
     else if (EVP_PKEY_is_a(key, "EC") == 1)
     {
         char group[GROUP_NAME_MAX] = "";
         size_t i = 0;
+        /* On failure the name stays empty and matches no curve below. */
         (void)EVP_PKEY_get_group_name(key, group, sizeof(group), NULL);
         while ((i < COUNT(CURVES)) && (strcmp(group, CURVES[i]) != 0))
         {
@@ -342,8 +362,22 @@ int main(int argc, char **argv)
         fprintf(stderr, "tsra_pkcs11_import: --id %s is not hex\n", id_hex);
         return EXIT_USAGE;
     }
+    if (isatty(STDIN_FILENO) == 1)
+    {
+        OPENSSL_free(id);
+        fprintf(
+            stderr,
+            "tsra_pkcs11_import: give the PIN through a pipe or a file, not a terminal\n"
+        );
+        return EXIT_USAGE;
+    }
     /* Unbuffered before the first read, so no stdio buffer holds the PIN. */
-    (void)setvbuf(stdin, NULL, _IONBF, 0);
+    if (setvbuf(stdin, NULL, _IONBF, 0) != 0)
+    {
+        OPENSSL_free(id);
+        fprintf(stderr, "tsra_pkcs11_import: cannot read standard input unbuffered\n");
+        return 1;
+    }
 
     int status = 1;
     CK_RV rv = CKR_OK;
@@ -458,9 +492,9 @@ int main(int argc, char **argv)
     P11_CALL("C_Login", p11->C_Login(s, CKU_USER, (CK_UTF8CHAR_PTR)pin, (CK_ULONG)pin_len));
 
     /* The partition's unwrapping key, as the module hands it out: session objects. */
-    CK_BYTE modulus[UNWRAP_MODULUS_MAX];
+    CK_BYTE modulus[RSA_UNWRAP_KEY_BITS / CHAR_BIT];
     CK_BYTE exponent[EXPONENT_MAX];
-    CK_ULONG bits = UNWRAP_BITS;
+    CK_ULONG bits = RSA_UNWRAP_KEY_BITS;
     CK_BBOOL yes = CK_TRUE;
     CK_MECHANISM gen = { CKM_RSA_PKCS_KEY_PAIR_GEN, NULL_PTR, 0 };
     CK_ATTRIBUTE pub_tmpl[] = { { CKA_MODULUS_BITS, &bits, sizeof(bits) },
@@ -539,7 +573,13 @@ int main(int argc, char **argv)
 
     if (blob_only)
     {
-        out = fopen(blob_path, "wb");
+        /* Owner-only, and never through a link another user planted. */
+        int fd = open(blob_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+        out = (fd >= 0) ? fdopen(fd, "wb") : NULL;
+        if ((fd >= 0) && (out == NULL))
+        {
+            (void)close(fd); /* fdopen failed, so the descriptor is still ours */
+        }
         SSL_CALL((out != NULL) && (fwrite(blob, 1, blob_len, out) == blob_len), blob_path);
         status = (fclose(out) == 0) ? 0 : 1;
         out = NULL;
@@ -586,7 +626,8 @@ int main(int argc, char **argv)
         id_attr.pValue = got_id;
         if (p11->C_GetAttributeValue(s, priv, &id_attr, 1) != CKR_OK)
         {
-            id_attr.ulValueLen = 0;
+            free(got_id); /* the report leaves the ID out */
+            got_id = NULL;
         }
     }
     const unsigned char *shown = (id != NULL) ? id : got_id;
