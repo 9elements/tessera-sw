@@ -24,12 +24,12 @@
  * back; a failed read-back leaves it out of the report, not the key off the
  * token.
  *
- * Accepted keys: RSA of 2048, 3072 or 4096 bits, which sign or decrypt, and EC
- * on P-256, P-384 or P-521, which sign or derive: the sizes and curves the
- * device unwraps. The tool refuses anything else before it loads the module,
- * and an encrypted PEM too; decrypt it with `openssl pkey` first. An EC key
- * is wrapped with its named curve and its uncompressed public point, whatever
- * form the PEM holds.
+ * Accepted keys: RSA of 2048, 3072 or 4096 bits and two primes, which sign or
+ * decrypt, and EC on P-256, P-384 or P-521, which sign or derive: the sizes
+ * and curves the device unwraps. The tool refuses anything else before it
+ * loads the module, and an encrypted PEM too; decrypt it with `openssl pkey`
+ * first. An EC key is wrapped with its named curve and its uncompressed
+ * public point, whatever form the PEM holds.
  *
  * The key's plaintext exists only in this process, as it does in the PEM
  * file. The tool wipes the copies it makes (the PKCS#8 bytes, the
@@ -46,6 +46,7 @@
 #include <dlfcn.h>
 #include <getopt.h>
 #include <limits.h>
+#include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -168,6 +169,16 @@ static bool check_key(EVP_PKEY *key, const char *usage, CK_KEY_TYPE *type, CK_AT
                 "tsra_pkcs11_import: an RSA key of %d bits is not supported "
                 "(2048, 3072 or 4096)\n",
                 bits
+            );
+            return false;
+        }
+        BIGNUM *third = NULL;
+        if (EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_RSA_FACTOR3, &third) == 1)
+        {
+            BN_clear_free(third);
+            fprintf(
+                stderr,
+                "tsra_pkcs11_import: an RSA key of more than two primes is not supported\n"
             );
             return false;
         }

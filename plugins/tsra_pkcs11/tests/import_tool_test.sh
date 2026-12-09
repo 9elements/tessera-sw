@@ -12,10 +12,10 @@
 # given, a 300-byte one included, or the one the module chose; --blob writes
 # a blob of the length the module expects of the key. Refusals (exit 1, the
 # reason printed, no object left): a wrong PIN, a PIN line too long or with a
-# NUL byte, a file without a key, an encrypted key, RSA-1024, P-224, Ed25519
-# and a usage that does not suit the key. Usage errors (exit 2): a missing
-# usage, --blob with a usage, an ID that is not hex and a slot that is not a
-# number.
+# NUL byte, a file without a key, an encrypted key, RSA-1024, an RSA-2048 key
+# of three primes, P-224, Ed25519 and a usage that does not suit the key.
+# Usage errors (exit 2): a missing usage, --blob with a usage, an ID that is
+# not hex and a slot that is not a number.
 #
 #   import_tool_test.sh <module.so>
 #
@@ -198,6 +198,9 @@ refused "an encrypted key" 'holds no PEM private key' bad-enc
 host_key RSA rsa1024 -pkeyopt rsa_keygen_bits:1024
 import "$PIN" "$WORK/rsa1024.pem" --usage sign --label bad-1024
 refused "an RSA-1024 key" 'RSA key of 1024 bits is not supported' bad-1024
+host_key RSA rsa3p -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3
+import "$PIN" "$WORK/rsa3p.pem" --usage sign --label bad-3p
+refused "an RSA-2048 key of three primes" 'more than two primes is not supported' bad-3p
 host_key EC p224 -pkeyopt ec_paramgen_curve:P-224
 import "$PIN" "$WORK/p224.pem" --usage sign --label bad-224
 refused "a P-224 key" 'curve secp224r1 is not supported' bad-224
