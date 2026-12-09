@@ -63,8 +63,8 @@ this module:
 
 The list only grows: `run.sh` fails when it names fewer tests than `FLOOR`.
 When a change turns tests green, `run.sh --full` names them; add them to the
-list (or to the baseline with a tag), raise `FLOOR` and mention it in the
-commit. The commented blocks at the end of the list name the tests that do not
+list (or to the baseline with a tag), raise `FLOOR` (and the count in
+`tests/CONFORMANCE.md`) and mention it in the commit. The commented blocks at the end of the list name the tests that do not
 pass, grouped by reason: what the module refuses by design (plaintext key
 import, templates over 1 MiB) and errors of pkcs11-check itself.
 

@@ -793,9 +793,11 @@ openssl pkey -in "pkcs11:object=web;type=private" -out web.key
 ```nginx
 env OPENSSL_CONF;
 env TSRA_PKCS11_CONF;
+env TSRA_PKCS11_DEBUG;
 env TSRA_PKCS11_ID;
 env TSRA_PKCS11_OBK_PATH;
 env TSRA_PKCS11_PERSIST;
+env TSRA_PKCS11_PIN;
 env TSRA_PKCS11_STORE_DIR;
 env TSRA_DDI_ARGS;  # the simulator only
 http {
@@ -810,9 +812,10 @@ http {
 nginx clears its workers' environment, and pkcs11-provider initialises the
 module again in each worker, so pass every `TSRA_*` variable the service
 sets with an `env` line, as above. The workers must be able to read the
-store and the owner backup key: run them as the user that owns both. The certificate signature and every TLS handshake are
-made on the token. TLS 1.3 signs RSA with PSS; TLS 1.2 RSA key exchange
-needs `CKM_RSA_PKCS`, which the token does not offer.
+store and the owner backup key: run them as the user that owns both. The
+certificate signature and every TLS handshake are made on the token. TLS 1.3
+signs RSA with PSS; TLS 1.2 RSA key exchange needs `CKM_RSA_PKCS`, which the
+token does not offer.
 
 **What pkcs11-provider cannot do with this token:**
 

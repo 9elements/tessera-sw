@@ -9,8 +9,9 @@ Using the token from applications.
 
 "Per PR" means `.github/workflows/pkcs11.yml` on every pull request into main
 that touches the module; "nightly" means `.github/workflows/pkcs11-nightly.yml`.
-The interop checks run in the `ubuntu:26.04` container, whose packages are the
-tool versions below; the gates run on Ubuntu 24.04 and 26.04 alike.
+The interop checks run in the `ubuntu:26.04` container with the release's
+packages, at the versions below when this summary was written; the gates run
+on Ubuntu 24.04 and 26.04 alike.
 
 ## Conformance gates
 
@@ -64,8 +65,9 @@ which the SDK's session seed does not survive.
 
 ## Applications
 
-All per PR and nightly, in the container, each judged by its output and a
-proof that the token did the work (`tests/interop/`):
+The checks of `tests/interop/` run per PR and nightly, in the container;
+pkcs11-tool and the import tool run on the runners, as their entries say. Each
+is judged by its output and a proof that the token did the work:
 
 - **OpenSSL 3.5.5 with pkcs11-provider 1.2.0**: `openssl dgst` with the four
   SHA digests on the token; the provider's debug log must show `C_DigestInit`.
@@ -101,11 +103,13 @@ proof that the token did the work (`tests/interop/`):
 Each check is a script that takes the module and finds the simulator through
 `TSRA_DDI_ARGS`, `TSRA_PKCS11_ID` and `TSRA_PKCS11_OBK_PATH`, as
 `tests/start_sock_server.sh` sets them up in CI and `tests/run_validation.sh`
-locally. The gates and the import tool's test run in `run_validation.sh`. The
+locally. pkcs11test, the per-PR part of pkcs11-check and the import tool's
+test run in `run_validation.sh`. p11test, pkcs11-provider's suite and the
 interop checks need the container's packages:
 
 ```sh
 cargo build -p tsra_pkcs11 && cargo build -p ddi_sock_server
+(umask 077; head -c 48 /dev/urandom > target/owner-backup-key.bin)
 target/debug/ddi_sock_server tcp://127.0.0.1:0 &   # prints its endpoint
 docker run --rm --network host -v "$PWD:$PWD" -w "$PWD" \
     -e TSRA_DDI_ARGS="transport=sock;sock=<endpoint>" \
@@ -124,6 +128,6 @@ docker run --rm --network host -v "$PWD:$PWD" -w "$PWD" \
         $t/interop/consumers.sh p11-kit $m'
 ```
 
-The owner backup key file holds 48 random bytes, mode 0600
-(`head -c 48 /dev/urandom`). The checks keep their work and their stores in
-the container's `/tmp`, so the root-owned files go with the container.
+The owner backup key file holds 48 random bytes, mode 0600. The checks keep
+their work and their stores in the container's `/tmp`, so the root-owned
+files go with the container.
