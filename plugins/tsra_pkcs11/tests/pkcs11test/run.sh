@@ -86,6 +86,7 @@ make -C "$SRC" -s -j"$(nproc 2>/dev/null || echo 2)" > "$WORK/build.log" 2>&1 ||
 # key. One blob serves both runs: the partition's unwrapping key outlives
 # processes.
 BLOB="$(cd "$WORK" && pwd)/rsa-blob.bin" # absolute: the gate runs from inside the clone
+rm -f "$BLOB" # the tool writes only a new file
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/rsa-key.pem" 2> /dev/null ||
     fail "cannot generate the RSA key"
 printf '%s\n' "$PIN" | TSRA_PKCS11_PERSIST=0 "$IMPORT" --module "$MOD" \

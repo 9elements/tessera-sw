@@ -17,7 +17,7 @@
  *   tsra_pkcs11_import --module <module.so> --key <key.pem> --blob <out-file>
  *
  * The PIN is the first line of standard input, never an argument, so it shows
- * in no process list. --blob writes the wrapped key to a file instead of
+ * in no process list. --blob writes the wrapped key to a new file instead of
  * unwrapping it, for a caller that unwraps it itself (the conformance gate's
  * RSA fixture). Without --id the module names both objects by the SHA-1 of
  * the modulus or of the uncompressed EC point. The tool reports the ID, the
@@ -49,6 +49,7 @@
 #include "tsra_pkcs11_key.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
@@ -573,16 +574,34 @@ int main(int argc, char **argv)
 
     if (blob_only)
     {
-        /* Owner-only, and never through a link another user planted. */
-        int fd = open(blob_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
-        out = (fd >= 0) ? fdopen(fd, "wb") : NULL;
-        if ((fd >= 0) && (out == NULL))
+        /* A new file for its owner alone: an existing one would keep its mode
+         * and could be open in another process. O_EXCL follows no link. */
+        int fd = open(blob_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0)
+        {
+            fprintf(
+                stderr,
+                "tsra_pkcs11_import: cannot create %s: %s\n",
+                blob_path,
+                strerror(errno)
+            );
+            goto cleanup;
+        }
+        out = fdopen(fd, "wb");
+        if (out == NULL)
         {
             (void)close(fd); /* fdopen failed, so the descriptor is still ours */
         }
-        SSL_CALL((out != NULL) && (fwrite(blob, 1, blob_len, out) == blob_len), blob_path);
-        status = (fclose(out) == 0) ? 0 : 1;
+        bool written = (out != NULL) && (fwrite(blob, 1, blob_len, out) == blob_len);
+        written = (out != NULL) && (fclose(out) == 0) && written;
         out = NULL;
+        if (!written)
+        {
+            (void)unlink(blob_path); /* ours: no partial blob stays behind */
+            fprintf(stderr, "tsra_pkcs11_import: cannot write %s\n", blob_path);
+            goto cleanup;
+        }
+        status = 0;
         goto cleanup;
     }
 

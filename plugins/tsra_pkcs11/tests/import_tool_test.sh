@@ -10,7 +10,8 @@
 # that usage alone, a P-256 key stored with a compressed point, explicit
 # parameters and no public key signing); the tool reports the ID it was
 # given, a 300-byte one included, or the one the module chose; --blob writes
-# an owner-only blob of the length the module expects of the key. Refusals
+# an owner-only blob of the length the module expects of the key, and
+# refuses a file that exists. Refusals
 # (exit 1, the reason printed, no object left): a wrong PIN, a PIN line too
 # long or with a NUL byte, a file without a key, an encrypted key (an empty
 # passphrase too), RSA-1024, an RSA-2048 key of three primes or with a 5-byte
@@ -166,6 +167,12 @@ check "--blob writes the wrapped key" test "$STATUS" -eq 0
 check "the P-256 blob has the length the module expects of a P-256 key ($P256_BLOB_LEN bytes)" \
     test "$(stat -c %s "$WORK/p256.blob")" -eq "$P256_BLOB_LEN"
 check "the blob is the owner's alone" test "$(stat -c %a "$WORK/p256.blob")" = 600
+printf 'keep\n' > "$WORK/old.blob"
+chmod 644 "$WORK/old.blob"
+import "$PIN" "$WORK/p256.pem" --blob "$WORK/old.blob"
+check "--blob refuses an existing file" test "$STATUS" -eq 1
+check "--blob says why it refuses an existing file" grep -q 'cannot create .*File exists' "$WORK/out"
+check "--blob leaves an existing file as it was" test "$(cat "$WORK/old.blob")" = keep
 openssl ec -in "$WORK/p256.pem" -conv_form compressed -param_enc explicit -no_public \
     -out "$WORK/p256-odd.pem" 2> /dev/null
 import "$PIN" "$WORK/p256-odd.pem" --usage sign --label imp-odd --id 0a05

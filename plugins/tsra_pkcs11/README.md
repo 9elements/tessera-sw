@@ -750,13 +750,14 @@ EC key: a key does one of them (see Deviations), so a key that must do both
 is imported twice. Without `--id` both objects get the SHA-1 of the modulus
 or of the uncompressed EC point; the tool prints the ID either way. `--slot`
 names a slot other than the first. The key is in clear only in the tool's
-memory. The tool wipes the copies it holds (the PKCS#8 key, the
-key-encryption key, the PIN) and reads the PEM file and the PIN unbuffered;
-OpenSSL's PEM decoder and encoder free working copies without wiping them.
-The PEM file stays the caller's to protect or delete. `--blob <file>` writes
-the wrapped key to a new owner-only file instead of unwrapping it, for an
-application that calls `C_UnwrapKey` itself. The tool exits 0 once the key is
-on the token, 1 when the import fails and 2 for a usage error.
+memory. The tool wipes the copies it holds (the PKCS#8 key, the key-encryption
+key, the PIN) and reads the PEM file and the PIN unbuffered; OpenSSL's PEM
+decoder and encoder free working copies without wiping them. The PEM file
+stays the caller's to protect or delete. `--blob <file>` writes the wrapped
+key to a new owner-only file (an existing one is refused) instead of
+unwrapping it, for an application that calls `C_UnwrapKey` itself. The tool
+exits 0 once the key is on the token, 1 when the import fails and 2 for a
+usage error.
 
 **Certificates** are plain objects:
 `pkcs11-tool --login --write-object web.der --type cert --label web --id 02`.
