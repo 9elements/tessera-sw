@@ -118,11 +118,12 @@ for entry in "${LISTED[@]}"; do
     else
         # 77 is the suite's skip: a listed test must run. 124 is the deadline.
         echo "  FAIL $entry (exit $status, ${seconds}s)"
-        # The suite prints the PIN (its PIN cache test, URIs with pin-value):
-        # the job log gets it masked.
-        while IFS= read -r line; do
-            printf '    %s\n' "${line//"$PIN"/(PIN)}"
-        done < "$WORK/$entry.log"
+        # The suite prints the PIN (its PIN cache test) and URIs with the PIN
+        # percent-encoded in pin-value: the job log gets both masked.
+        sed -E 's/(pin-value=)[^;&?"[:space:]]*/\1(PIN)/g' "$WORK/$entry.log" |
+            while IFS= read -r line; do
+                printf '    %s\n' "${line//"$PIN"/(PIN)}"
+            done
         failed=$((failed + 1))
     fi
 done
