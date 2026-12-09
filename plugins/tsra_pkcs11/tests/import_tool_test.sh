@@ -7,13 +7,15 @@
 # on the token through OpenSC pkcs11-tool and checked on the host (an RSA and
 # an EC signature verified with the host's public key, an OAEP message the
 # host encrypted decrypted by the token, an EC key that derives listed with
-# that usage alone); the tool reports the ID it was given, a 300-byte one
-# included, or the one the module chose; --blob writes a blob of the length
-# the module expects of the key. Refusals (exit 1, the reason printed, no
-# object left): a wrong PIN, a PIN line too long or with a NUL byte, a file
-# without a key, an encrypted key, RSA-1024, P-224, Ed25519 and a usage that
-# does not suit the key. Usage errors (exit 2): a missing usage, --blob with
-# a usage, an ID that is not hex and a slot that is not a number.
+# that usage alone, a P-256 key stored with a compressed point, explicit
+# parameters and no public key signing); the tool reports the ID it was
+# given, a 300-byte one included, or the one the module chose; --blob writes
+# a blob of the length the module expects of the key. Refusals (exit 1, the
+# reason printed, no object left): a wrong PIN, a PIN line too long or with a
+# NUL byte, a file without a key, an encrypted key, RSA-1024, P-224, Ed25519
+# and a usage that does not suit the key. Usage errors (exit 2): a missing
+# usage, --blob with a usage, an ID that is not hex and a slot that is not a
+# number.
 #
 #   import_tool_test.sh <module.so>
 #
@@ -155,6 +157,17 @@ import "$PIN" "$WORK/p256.pem" --blob "$WORK/p256.blob"
 check "--blob writes the wrapped key" test "$STATUS" -eq 0
 check "the P-256 blob has the length the module expects of a P-256 key (408 bytes)" \
     test "$(stat -c %s "$WORK/p256.blob")" -eq 408
+openssl ec -in "$WORK/p256.pem" -conv_form compressed -param_enc explicit -no_public \
+    -out "$WORK/p256-odd.pem" 2> /dev/null
+import "$PIN" "$WORK/p256-odd.pem" --usage sign --label imp-odd --id 0a05
+check "a P-256 key with a compressed point, explicit parameters and no public key imports" \
+    test "$STATUS" -eq 0
+check "that key signs ECDSA-SHA256 on the token" \
+    p11 --sign --mechanism ECDSA-SHA256 --signature-format openssl --id 0a05 \
+    -i "$WORK/msg" -o "$WORK/odd.sig"
+openssl pkey -in "$WORK/p256.pem" -pubout -out "$WORK/p256.pub"
+check "its signature verifies with the host's public key" \
+    openssl dgst -sha256 -verify "$WORK/p256.pub" -signature "$WORK/odd.sig" "$WORK/msg"
 
 echo "== refusals =="
 # refused <what> <reason pattern> <label>: the run just made failed as an

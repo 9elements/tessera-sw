@@ -732,7 +732,8 @@ below. RSA key generation (`pkcs11-tool --keypairgen --key-type rsa:2048`,
 reads an unencrypted PEM private key, RSA of 2048, 3072 or 4096 bits or EC on
 P-256, P-384 or P-521, wraps it for the partition's unwrapping key with
 `CKM_RSA_AES_KEY_WRAP` and calls `C_UnwrapKey`, which stores the private key
-and its public key as token objects:
+and its public key as token objects. An EC key goes with its named curve and
+its uncompressed public point, whatever form the PEM holds:
 
 ```sh
 printf '%s\n' "$PIN" | tsra_pkcs11_import --module /path/to/tsra_pkcs11.so \

@@ -27,7 +27,9 @@
  * Accepted keys: RSA of 2048, 3072 or 4096 bits, which sign or decrypt, and EC
  * on P-256, P-384 or P-521, which sign or derive: the sizes and curves the
  * device unwraps. The tool refuses anything else before it loads the module,
- * and an encrypted PEM too; decrypt it with `openssl pkey` first.
+ * and an encrypted PEM too; decrypt it with `openssl pkey` first. An EC key
+ * is wrapped with its named curve and its uncompressed public point, whatever
+ * form the PEM holds.
  *
  * The key's plaintext exists only in this process, as it does in the PEM
  * file. The tool wipes the copies it makes (the PKCS#8 bytes, the
@@ -231,6 +233,27 @@ static bool check_key(EVP_PKEY *key, const char *usage, CK_KEY_TYPE *type, CK_AT
     return true;
 }
 
+/*
+ * Have the EC key `key` encode as the module expects. The module tells an EC
+ * key's curve by the wrapped length, which holds only for the named curve and
+ * an included, uncompressed public point; a PEM may hold explicit parameters,
+ * a compressed point or none. Returns false if OpenSSL refuses a setting.
+ */
+static bool encode_as_named(EVP_PKEY *key)
+{
+    return (EVP_PKEY_set_utf8_string_param(
+                key,
+                OSSL_PKEY_PARAM_EC_ENCODING,
+                OSSL_PKEY_EC_ENCODING_GROUP
+            ) == 1) &&
+           (EVP_PKEY_set_utf8_string_param(
+                key,
+                OSSL_PKEY_PARAM_EC_POINT_CONVERSION_FORMAT,
+                OSSL_PKEY_EC_POINT_CONVERSION_FORMAT_UNCOMPRESSED
+            ) == 1) &&
+           (EVP_PKEY_set_int_param(key, OSSL_PKEY_PARAM_EC_INCLUDE_PUBLIC, 1) == 1);
+}
+
 int main(int argc, char **argv)
 {
     static const struct option OPTIONS[] = {
@@ -360,6 +383,7 @@ int main(int argc, char **argv)
     {
         goto cleanup;
     }
+    SSL_CALL((type != CKK_EC) || encode_as_named(key), "the EC key's encoding");
     if (!read_pin(pin, sizeof(pin), &pin_len))
     {
         fprintf(
