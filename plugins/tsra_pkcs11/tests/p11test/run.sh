@@ -98,10 +98,16 @@ p11 --keygen --key-type aes:32 --sensitive --private --label aes --id 05 ||
     fail "cannot generate the AES key"
 
 echo "== p11test =="
-# p11test exits non-zero when a test fails; the report decides.
-"$WORK/p11test" -m "$MOD" -s 0 -p "$PIN" -o "$WORK/report.json" > "$WORK/p11test.log" 2>&1 || true
+# p11test exits with the number of its failed tests (cmocka's count), which
+# the report pins. Any other status, a crash while the module unloads after
+# the report is written included, fails the gate.
+status=0
+"$WORK/p11test" -m "$MOD" -s 0 -p "$PIN" -o "$WORK/report.json" > "$WORK/p11test.log" 2>&1 || status=$?
 [ -s "$WORK/report.json" ] || { cat "$WORK/p11test.log"; fail "p11test wrote no report"; }
 grep -E '^\[ +(OK|FAILED|SKIPPED) +\] [a-z_]+$' "$WORK/p11test.log" || true
+failed="$(grep -c '"result": "fail"' "$WORK/report.json" || true)"
+[ "$status" -eq "$failed" ] ||
+    { cat "$WORK/p11test.log"; fail "p11test exited with $status, its report has $failed failed tests"; }
 if [ "$UPDATE" -eq 1 ]; then
     cp "$WORK/report.json" "$HERE/golden.json"
     echo "p11test gate: golden.json updated; review the change before committing it"
