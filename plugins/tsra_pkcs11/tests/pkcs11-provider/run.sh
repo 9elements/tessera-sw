@@ -22,10 +22,13 @@
 # directory), TSRA_PKCS11_IMPORT the import tool (the one the CMake build puts
 # next to the module), TSRA_PKCS11_TEST_PIN the simulator PIN 1234.
 set -euo pipefail
+# The suite's logs hold the PIN and the work dir keys: owner-only files.
+umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOD="${1:?usage: $0 <module.so> [work-dir]}"
 WORK="${2:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tsra-pkcs11-provider}"
+PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 PROV="${PKCS11_PROVIDER:-$(openssl version -m | sed -E 's/^MODULESDIR: "(.*)"$/\1/')/pkcs11.so}"
 # The release of the provider package; its tag v1.2.0 is commit c7a5c8b6.
 VERSION=1.2.0
@@ -45,6 +48,7 @@ MOD="$(cd "$(dirname "$MOD")" && pwd)/$(basename "$MOD")"
 IMPORT="${TSRA_PKCS11_IMPORT:-$(dirname "$MOD")/tsra_pkcs11_import}"
 [ -x "$IMPORT" ] || fail "no import tool at $IMPORT (cargo build -p tsra_pkcs11 builds it)"
 mkdir -p "$WORK"
+chmod 700 "$WORK" # fails on a directory another user made
 WORK="$(cd "$WORK" && pwd)"
 
 echo "== the suite at $VERSION, patched =="
@@ -114,7 +118,11 @@ for entry in "${LISTED[@]}"; do
     else
         # 77 is the suite's skip: a listed test must run. 124 is the deadline.
         echo "  FAIL $entry (exit $status, ${seconds}s)"
-        sed 's/^/    /' "$WORK/$entry.log"
+        # The suite prints the PIN (its PIN cache test, URIs with pin-value):
+        # the job log gets it masked.
+        while IFS= read -r line; do
+            printf '    %s\n' "${line//"$PIN"/(PIN)}"
+        done < "$WORK/$entry.log"
         failed=$((failed + 1))
     fi
 done

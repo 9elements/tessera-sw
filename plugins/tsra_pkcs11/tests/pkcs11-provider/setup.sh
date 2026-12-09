@@ -42,6 +42,12 @@ SRCDIR="${4:?usage: $0 <module.so> <import-tool> <provider.so> <tests-src-dir> <
 BLDDIR="${5:?usage: $0 <module.so> <import-tool> <provider.so> <tests-src-dir> <tests-build-dir>}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 [ "${TSRA_PKCS11_PERSIST:-}" = 1 ] || { echo "setup: TSRA_PKCS11_PERSIST must be 1" >&2; exit 1; }
+case "$PIN" in
+    *[\"\$\[\\]*)
+        echo "setup: the PIN holds \", \$, [ or \\, which the suite's expect scripts cannot type" >&2
+        exit 1
+        ;;
+esac
 
 # pct <text>: every byte percent-encoded, so a URI carries it unchanged.
 pct()
