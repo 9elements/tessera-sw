@@ -32,10 +32,13 @@
  * public point, whatever form the PEM holds.
  *
  * The key's plaintext exists only in this process, as it does in the PEM
- * file. The tool wipes the copies it makes (the PKCS#8 bytes, the
- * key-encryption key and the PIN) before it exits, and reads standard input
- * unbuffered, so no stdio buffer keeps the PIN. The module takes its device
- * and store settings from the environment, as in every process that loads it.
+ * file. The tool wipes the copies it holds (the PKCS#8 bytes, the
+ * key-encryption key and the PIN) before it exits, and reads the key file and
+ * standard input unbuffered, so no stdio buffer keeps the key or the PIN.
+ * OpenSSL's PEM decoder and its encoder free working copies of the key
+ * without wiping them, which no caller can change. The module takes its
+ * device and store settings from the environment, as in every process that
+ * loads it.
  *
  * Exit status: 0 when the key is on the token (or the blob written), 1 when
  * the import fails, 2 for a usage error.
@@ -49,12 +52,12 @@
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
+#include <openssl/encoder.h>
 #include <openssl/evp.h>
 #include <openssl/param_build.h>
 #include <openssl/pem.h>
 #include <openssl/provider.h>
 #include <openssl/rand.h>
-#include <openssl/x509.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -360,9 +363,10 @@ int main(int argc, char **argv)
     OSSL_PARAM *params = NULL;
     BIGNUM *n = NULL;
     BIGNUM *e = NULL;
-    PKCS8_PRIV_KEY_INFO *p8 = NULL;
+    FILE *key_file = NULL;
+    OSSL_ENCODER_CTX *ectx = NULL;
     unsigned char *der = NULL;
-    int der_len = 0;
+    size_t der_len = 0;
     unsigned char *blob = NULL;
     size_t blob_len = 0;
     unsigned char kek[KEK_BYTES];
@@ -379,6 +383,12 @@ int main(int argc, char **argv)
     prov = (ctx != NULL) ? OSSL_PROVIDER_load(ctx, "default") : NULL;
     SSL_CALL(prov != NULL, "the default provider");
     in = BIO_new_file(key_path, "r");
+    /* Unbuffered as standard input is, so no stdio buffer keeps the key. */
+    SSL_CALL(
+        (in == NULL) ||
+            ((BIO_get_fp(in, &key_file) == 1) && (setvbuf(key_file, NULL, _IONBF, 0) == 0)),
+        "reading the key file unbuffered"
+    );
     key =
         (in != NULL) ? PEM_read_bio_PrivateKey_ex(in, NULL, no_passphrase, NULL, ctx, NULL) : NULL;
     if (key == NULL)
@@ -404,9 +414,14 @@ int main(int argc, char **argv)
         );
         goto cleanup;
     }
-    p8 = EVP_PKEY2PKCS8(key);
-    der_len = (p8 != NULL) ? i2d_PKCS8_PRIV_KEY_INFO(p8, &der) : -1;
-    SSL_CALL(der_len > 0, "PKCS#8 encoding");
+    /* Straight to DER: EVP_PKEY2PKCS8 takes the same path and frees one more
+     * copy of the key without wiping it. */
+    ectx =
+        OSSL_ENCODER_CTX_new_for_pkey(key, OSSL_KEYMGMT_SELECT_ALL, "DER", "PrivateKeyInfo", NULL);
+    SSL_CALL(
+        (ectx != NULL) && (OSSL_ENCODER_to_data(ectx, &der, &der_len) == 1) && (der_len > 0),
+        "PKCS#8 encoding"
+    );
 
     dl = dlopen(module, RTLD_NOW | RTLD_LOCAL);
     if (dl == NULL)
@@ -502,7 +517,7 @@ int main(int argc, char **argv)
             (EVP_PKEY_encrypt(pctx, NULL, &oaep_len, kek, sizeof(kek)) == 1),
         "OAEP sizing"
     );
-    blob = OPENSSL_malloc(oaep_len + (size_t)der_len + KWP_GROWTH);
+    blob = OPENSSL_malloc(oaep_len + der_len + KWP_GROWTH);
     SSL_CALL(blob != NULL, "the blob buffer");
     blob_len = oaep_len;
     SSL_CALL(EVP_PKEY_encrypt(pctx, blob, &blob_len, kek, sizeof(kek)) == 1, "OAEP");
@@ -515,7 +530,8 @@ int main(int argc, char **argv)
     EVP_CIPHER_CTX_set_flags(cctx, EVP_CIPHER_CTX_FLAG_WRAP_ALLOW);
     SSL_CALL(
         (EVP_EncryptInit_ex2(cctx, kwp, kek, NULL, NULL) == 1) &&
-            (EVP_EncryptUpdate(cctx, blob + blob_len, &part, der, der_len) == 1) &&
+            /* A PKCS#8 key of the sizes check_key takes is a few KiB. */
+            (EVP_EncryptUpdate(cctx, blob + blob_len, &part, der, (int)der_len) == 1) &&
             (EVP_EncryptFinal_ex(cctx, blob + blob_len + part, &last) == 1),
         "RFC 5649"
     );
@@ -594,10 +610,10 @@ cleanup:
     free(got_id);
     OPENSSL_cleanse(kek, sizeof(kek));
     OPENSSL_cleanse(pin, sizeof(pin));
-    OPENSSL_clear_free(der, (size_t)((der_len > 0) ? der_len : 0));
+    OPENSSL_clear_free(der, der_len);
     OPENSSL_free(blob);
     OPENSSL_free(id);
-    PKCS8_PRIV_KEY_INFO_free(p8);
+    OSSL_ENCODER_CTX_free(ectx);
     EVP_CIPHER_CTX_free(cctx);
     EVP_CIPHER_free(kwp);
     EVP_PKEY_CTX_free(pctx);
