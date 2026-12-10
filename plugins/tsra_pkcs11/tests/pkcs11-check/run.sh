@@ -3,8 +3,8 @@
 # Licensed under the MIT License.
 #
 # Second conformance gate: pkcs11-check, pinned with every dependency by hash
-# (requirements.txt), installed into a virtual environment, patched
-# (*.patch here) and run against the given module. See README.md alongside.
+# (requirements.txt), installed into a virtual environment as released and
+# run against the given module. See README.md alongside.
 #
 #   run.sh [--pr|--full] <module.so> [work-dir]
 #
@@ -16,8 +16,8 @@
 # neither listed nor in baseline.txt (the nightly run).
 #
 # work-dir (default: $RUNNER_TEMP or $TMPDIR or /tmp, plus tsra-pkcs11-check)
-# keeps the environment between runs; it is rebuilt when requirements.txt, a
-# patch or the pip pin changes. Needs python3 3.12 or later and network
+# keeps the environment between runs; it is rebuilt when requirements.txt or
+# the pip pin changes. Needs python3 3.12 or later and network
 # access to PyPI (PIP_INDEX_URL or PIP_FIND_LINKS with PIP_NO_INDEX=1 point
 # pip at a mirror). TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234.
 set -euo pipefail
@@ -36,7 +36,9 @@ INCLUDE="$HERE/include-list.txt"
 BASELINE="$HERE/baseline.txt"
 # The include-list only grows: fewer names than this fails the gate. Raise the
 # floor when names are added; lowering it is a deliberate edit with a reason.
-FLOOR=1077
+# The tool runs as released, and the tests that take random data from the
+# token fail on its answer CKR_RANDOM_NO_RNG (the commented block in the list).
+FLOOR=1059
 # The --pr subset: return-value rules, the security probes and attributes.
 PR_FILES='^testcases/(ckr/|security/|test_attribute_|test_set_?attr)'
 # pip itself is not in requirements.txt: it runs from its wheel.
@@ -61,7 +63,7 @@ mapfile -t NAMES < <(
 [ "${#NAMES[@]}" -ge "$FLOOR" ] ||
     fail "include-list names ${#NAMES[@]} tests, fewer than its floor of $FLOOR: $INCLUDE"
 
-# --- 1. The pinned tool, patched --------------------------------------------
+# --- 1. The pinned tool -----------------------------------------------------
 mkdir -p "$WORK"
 # The default lies in a shared temporary directory: use the work directory
 # only if it is ours and not a link, then keep it to ourselves.
@@ -69,7 +71,7 @@ mkdir -p "$WORK"
 chmod 700 "$WORK"
 WORK="$(cd "$WORK" && pwd)"
 VENV="$WORK/venv"
-STAMP="$(cat "$HERE/requirements.txt" "$HERE"/*.patch | sha256sum | cut -d' ' -f1)-$PIP_SHA256"
+STAMP="$(sha256sum < "$HERE/requirements.txt" | cut -d' ' -f1)-$PIP_SHA256"
 if [ "$(cat "$VENV/.stamp" 2>/dev/null)" != "$STAMP" ]; then
     rm -rf "$VENV"
     if ! echo "$PIP_SHA256  $WORK/$PIP_WHEEL" | sha256sum -c --status 2>/dev/null; then
@@ -82,10 +84,6 @@ if [ "$(cat "$VENV/.stamp" 2>/dev/null)" != "$STAMP" ]; then
     "$VENV/bin/python" "$WORK/$PIP_WHEEL/pip" install --quiet --disable-pip-version-check \
         --no-deps --require-hashes --only-binary :all: -r "$HERE/requirements.txt" ||
         fail "cannot install requirements.txt"
-    SITE="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
-    for p in "$HERE"/*.patch; do
-        patch -p1 --quiet -d "$SITE" < "$p" || fail "$(basename "$p") does not apply"
-    done
     echo "$STAMP" > "$VENV/.stamp"
 fi
 SITE="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"

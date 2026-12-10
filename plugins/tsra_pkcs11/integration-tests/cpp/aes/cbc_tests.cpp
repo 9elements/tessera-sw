@@ -137,6 +137,20 @@ TEST_F(aes_cbc, raw_cbc_of_the_empty_message_is_empty)
     }
 }
 
+TEST_F(aes_cbc, a_one_mib_message_round_trips_in_one_call)
+{
+    // CBC has no length limit of its own (XTS has 8 KiB), so a long message
+    // goes through one C_Encrypt and comes back whole.
+    constexpr size_t kOneMib = 1024 * 1024;
+    std::vector<CK_BYTE> big = pattern(kOneMib);
+    std::vector<CK_BYTE> ct, back;
+    ASSERT_CKR_OK(crypt_oneshot(s_, true, &raw_, key_, big, ct));
+    EXPECT_EQ(big.size(), ct.size()) << "raw CBC adds nothing";
+    EXPECT_NE(big, ct);
+    ASSERT_CKR_OK(crypt_oneshot(s_, false, &raw_, key_, ct, back));
+    EXPECT_EQ(big, back);
+}
+
 TEST_F(aes_cbc, same_input_same_iv_gives_same_ciphertext)
 {
     // The IV seed is re-applied on every call, so probing and retrying never
