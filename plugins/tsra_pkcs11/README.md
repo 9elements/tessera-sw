@@ -875,7 +875,10 @@ environment configuration, the PIN rules and the owner backup key, built as a
 hardware build) and `tests/config_file_test.c` (the configuration file
 parser). `integration-tests/cpp/` is the functional suite
 (GoogleTest, same shape as the OpenSSL provider's): it `dlopen`s the built
-module and drives the real Cryptoki ABI: keygen including the GCM/XTS key
+module and drives the real Cryptoki ABI: the exact return codes of the
+library, slot, session, object and digest calls before `C_Initialize`, with
+missing pointers and with unknown slots, sessions and objects, keygen
+including the GCM/XTS key
 families, one-shot CBC, GCM and XTS round trips, EC key pairs on every curve
 and ECDSA with every mechanism, each signature verified by the host oracle,
 RSA and EC private keys of every size and curve unwrapped from host keys with
