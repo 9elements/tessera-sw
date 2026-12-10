@@ -90,15 +90,18 @@ is judged by its output and a proof that the token did the work:
   slot and digest calls, AES and EC key generation, and the refusals of a
   dual-use EC key and of a plaintext import; nightly, three threads at once.
 - **The import tool** (`tools/tsra_pkcs11_import.c`,
-  `tests/import_tool_test.sh`): per PR, on both releases. RSA and EC keys of
-  each use imported and used on the token, the results checked on the host;
-  the ID the tool reports; wrong PIN, PIN lines too long or with a NUL byte,
-  bad and encrypted PEM files, unsupported sizes, curves and key types, and
-  usages a key cannot have are refused, and bad arguments are usage errors.
-  The OAEP round trip of a decrypting key runs on 26.04 only: OpenSC before
-  0.26 (Ubuntu 24.04) passes no OAEP source, so the test skips it there and
-  says so on its last line. p11test's `pss_oaep_test` also decrypts OAEP with
-  an imported key, in the container.
+  `tests/import_tool_test.sh`): per PR, on both releases. RSA keys of every
+  size that sign and decrypt, one with a 4-byte public exponent, and EC keys
+  of every curve that sign, imported and used on the token, the results
+  checked on the host; EC keys of every curve imported to derive, which the
+  token lists with that usage alone; the ID the tool reports; wrong PIN, PIN
+  lines too long or with a NUL byte, bad and encrypted PEM files, unsupported
+  sizes, exponents, curves and key types, and usages a key cannot have are
+  refused, and bad arguments are usage errors. The OAEP round trips of the
+  decrypting keys run on 26.04 only: OpenSC before 0.26 (Ubuntu 24.04) passes
+  no OAEP source, so the test skips them there and says so on its last line.
+  p11test's `pss_oaep_test` also decrypts OAEP with an imported key, in the
+  container.
 
 ## Reproducing a run
 

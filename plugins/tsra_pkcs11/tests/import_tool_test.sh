@@ -3,21 +3,21 @@
 # Licensed under the MIT License.
 #
 # Tests the key import tool (tools/tsra_pkcs11_import.c) against the module
-# and the simulator. Round trips: host keys of each kind are imported, used
-# on the token through OpenSC pkcs11-tool and checked on the host (an RSA and
-# an EC signature verified with the host's public key, an OAEP message the
-# host encrypted decrypted by the token, an EC key that derives listed with
-# that usage alone, a P-256 key stored with a compressed point, explicit
-# parameters and no public key signing); the tool reports the ID it was
-# given, a 300-byte one included, or the one the module chose; --blob writes
-# an owner-only blob of the length the module expects of the key, and
-# refuses a file that exists. Refusals
-# (exit 1, the reason printed, no object left): a wrong PIN, a PIN line too
-# long or with a NUL byte, a file without a key, an encrypted key (an empty
-# passphrase too), RSA-1024, an RSA-2048 key of three primes or with a 5-byte
-# public exponent, P-224, Ed25519 and a usage that does not suit the key.
-# Usage errors (exit 2): a missing usage, --blob with a usage, an ID that is
-# not hex and a slot that is not a number.
+# and the simulator. Round trips: host keys are imported, used on the token
+# through OpenSC pkcs11-tool and checked on the host. RSA-2048, RSA-3072 and
+# RSA-4096 keys each sign (the host verifies) and decrypt (the host's OAEP
+# message), and an RSA-2048 key with a 4-byte public exponent signs. P-256,
+# P-384 and P-521 keys each sign (the host verifies) and derive (listed with
+# that usage alone), and a P-256 key stored with a compressed point, explicit
+# parameters and no public key signs. The tool reports the ID it was given, a
+# 300-byte one included, or the one the module chose; --blob writes an
+# owner-only blob of the length the module expects of the key, and refuses a
+# file that exists. Refusals (exit 1, the reason printed, no object left): a
+# wrong PIN, a PIN line too long or with a NUL byte, a file without a key, an
+# encrypted key (an empty passphrase too), RSA-1024, an RSA-2048 key of three
+# primes or with a 5-byte public exponent, P-224, Ed25519 and a usage that
+# does not suit the key. Usage errors (exit 2): a missing usage, --blob with
+# a usage, an ID that is not hex and a slot that is not a number.
 #
 #   import_tool_test.sh <module.so>
 #
@@ -27,7 +27,7 @@
 # provisioned with the test PIN already (a wrong PIN on a fresh partition
 # would provision it). TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234.
 # The last line counts the checks and the ones skipped: OpenSC before 0.26
-# passes no OAEP source, so its pkcs11-tool cannot run the OAEP round trip.
+# passes no OAEP source, so its pkcs11-tool cannot run the OAEP round trips.
 set -euo pipefail
 
 MOD="${1:?usage: $0 <module.so>}"
@@ -99,55 +99,84 @@ host_key()
 
 echo "== round trips =="
 printf 'signed on the token' > "$WORK/msg"
-host_key RSA rsa2048 -pkeyopt rsa_keygen_bits:2048
-import "$PIN" "$WORK/rsa2048.pem" --usage sign --label imp-rsa --id 0a01
-check "an RSA-2048 key imports to sign" test "$STATUS" -eq 0
-check "the tool reports the given ID" grep -q 'with ID 0a01$' "$WORK/out"
-n="$(objects imp-rsa)"
-check "the import leaves a private and a public key" test "$n" -eq 2
-check "the RSA key signs SHA256-RSA-PKCS on the token" \
-    p11 --sign --mechanism SHA256-RSA-PKCS --id 0a01 -i "$WORK/msg" -o "$WORK/rsa.sig"
-openssl pkey -in "$WORK/rsa2048.pem" -pubout -out "$WORK/rsa2048.pub"
-check "the RSA signature verifies with the host's public key" \
-    openssl dgst -sha256 -verify "$WORK/rsa2048.pub" -signature "$WORK/rsa.sig" "$WORK/msg"
 
-host_key EC p384 -pkeyopt ec_paramgen_curve:P-384
-import "$PIN" "$WORK/p384.pem" --usage sign --label imp-ec --id 0a02
-check "a P-384 key imports to sign" test "$STATUS" -eq 0
-check "the EC key signs ECDSA-SHA384 on the token" \
-    p11 --sign --mechanism ECDSA-SHA384 --signature-format openssl --id 0a02 \
-    -i "$WORK/msg" -o "$WORK/ec.sig"
-openssl pkey -in "$WORK/p384.pem" -pubout -out "$WORK/p384.pub"
-check "the EC signature verifies with the host's public key" \
-    openssl dgst -sha384 -verify "$WORK/p384.pub" -signature "$WORK/ec.sig" "$WORK/msg"
+# imported <what> <label>: the import just made succeeded and left a private
+# and a public key with that label.
+imported()
+{
+    check "$1 imports" test "$STATUS" -eq 0
+    n="$(objects "$2")"
+    check "$1: the import leaves a private and a public key" test "$n" -eq 2
+}
 
-host_key RSA rsa3072 -pkeyopt rsa_keygen_bits:3072
-import "$PIN" "$WORK/rsa3072.pem" --usage decrypt --label imp-oaep --id 0a03
-check "an RSA-3072 key imports to decrypt" test "$STATUS" -eq 0
-openssl pkeyutl -encrypt -inkey "$WORK/rsa3072.pem" -pkeyopt rsa_padding_mode:oaep \
-    -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -in "$WORK/msg" -out "$WORK/msg.enc"
-oaep_status=0
-p11 --decrypt --mechanism RSA-PKCS-OAEP --hash-algorithm SHA256 --mgf MGF1-SHA256 \
-    --id 0a03 -i "$WORK/msg.enc" -o "$WORK/msg.dec" > "$WORK/oaep" 2>&1 || oaep_status=$?
-if grep -q 'source_type=0' "$WORK/oaep"; then
-    # OpenSC before 0.26 passes no OAEP source; PKCS#11 and the token need
-    # CKZ_DATA_SPECIFIED.
-    echo "  skip : the OAEP round trip (this pkcs11-tool sets no OAEP source)"
-    SKIPS=$((SKIPS + 1))
-else
-    check "the RSA key decrypts the host's OAEP message on the token" \
-        test "$oaep_status" -eq 0 -a -s "$WORK/msg.dec"
-    check "the decrypted message is the host's" cmp -s "$WORK/msg" "$WORK/msg.dec"
-fi
+# The matrix: each RSA size signs and decrypts, each curve signs and derives.
+# A key does one of them, so each host key is imported once per use.
+for bits in 2048 3072 4096; do
+    host_key RSA "rsa$bits" -pkeyopt "rsa_keygen_bits:$bits"
+    openssl pkey -in "$WORK/rsa$bits.pem" -pubout -out "$WORK/rsa$bits.pub"
+    import "$PIN" "$WORK/rsa$bits.pem" --usage sign --label "imp-rsa$bits-sign" --id "0a$bits"
+    imported "an RSA-$bits key to sign" "imp-rsa$bits-sign"
+    check "the tool reports the given ID 0a$bits" grep -q "with ID 0a$bits\$" "$WORK/out"
+    check "the RSA-$bits key signs SHA256-RSA-PKCS on the token" \
+        p11 --sign --mechanism SHA256-RSA-PKCS --id "0a$bits" -i "$WORK/msg" -o "$WORK/rsa$bits.sig"
+    check "the RSA-$bits signature verifies with the host's public key" \
+        openssl dgst -sha256 -verify "$WORK/rsa$bits.pub" -signature "$WORK/rsa$bits.sig" "$WORK/msg"
 
-host_key EC p521 -pkeyopt ec_paramgen_curve:P-521
-import "$PIN" "$WORK/p521.pem" --usage derive --label imp-derive --id 0a04
-check "a P-521 key imports to derive" test "$STATUS" -eq 0
-p11 --list-objects --type privkey --id 0a04 > "$WORK/derive" 2>&1 ||
-    { cat "$WORK/derive" >&2; echo "import_tool_test: cannot list the derive key" >&2; exit 1; }
-check "the EC key derives and does nothing else" grep -q 'Usage: *derive$' "$WORK/derive"
+    import "$PIN" "$WORK/rsa$bits.pem" --usage decrypt --label "imp-rsa$bits-dec" --id "0b$bits"
+    imported "an RSA-$bits key to decrypt" "imp-rsa$bits-dec"
+    openssl pkeyutl -encrypt -pubin -inkey "$WORK/rsa$bits.pub" -pkeyopt rsa_padding_mode:oaep \
+        -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -in "$WORK/msg" -out "$WORK/msg.enc"
+    rm -f "$WORK/msg.dec"
+    oaep_status=0
+    p11 --decrypt --mechanism RSA-PKCS-OAEP --hash-algorithm SHA256 --mgf MGF1-SHA256 \
+        --id "0b$bits" -i "$WORK/msg.enc" -o "$WORK/msg.dec" > "$WORK/oaep" 2>&1 || oaep_status=$?
+    if grep -q 'source_type=0' "$WORK/oaep"; then
+        # OpenSC before 0.26 passes no OAEP source; PKCS#11 and the token need
+        # CKZ_DATA_SPECIFIED.
+        echo "  skip : the RSA-$bits OAEP round trip (this pkcs11-tool sets no OAEP source)"
+        SKIPS=$((SKIPS + 1))
+    else
+        check "the RSA-$bits key decrypts the host's OAEP message on the token" \
+            test "$oaep_status" -eq 0 -a -s "$WORK/msg.dec"
+        check "the RSA-$bits decryption is the host's message" cmp -s "$WORK/msg" "$WORK/msg.dec"
+    fi
+done
 
-host_key EC p256 -pkeyopt ec_paramgen_curve:P-256
+# The device's longest public exponent is 4 bytes (16777217 = 0x01000001).
+host_key RSA rsa-exp4 -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:16777217
+check "the host key's public exponent is 0x01000001" \
+    grep -q '^publicExponent: 16777217 ' <(openssl pkey -in "$WORK/rsa-exp4.pem" -noout -text)
+import "$PIN" "$WORK/rsa-exp4.pem" --usage sign --label imp-exp4 --id 0a04
+imported "an RSA-2048 key with a 4-byte public exponent" imp-exp4
+openssl pkey -in "$WORK/rsa-exp4.pem" -pubout -out "$WORK/rsa-exp4.pub"
+check "the key with a 4-byte public exponent signs on the token" \
+    p11 --sign --mechanism SHA256-RSA-PKCS --id 0a04 -i "$WORK/msg" -o "$WORK/exp4.sig"
+check "its signature verifies with the host's public key" \
+    openssl dgst -sha256 -verify "$WORK/rsa-exp4.pub" -signature "$WORK/exp4.sig" "$WORK/msg"
+
+# pkcs11-tool cannot run the token's ECDH (it asks for a secret it can read,
+# and the secret stays on the device), so a key that derives is checked by its
+# usage; the functional suite derives with unwrapped keys.
+for pair in 256:SHA256 384:SHA384 521:SHA512; do
+    size="${pair%%:*}"
+    hash="${pair##*:}"
+    host_key EC "p$size" -pkeyopt "ec_paramgen_curve:P-$size"
+    openssl pkey -in "$WORK/p$size.pem" -pubout -out "$WORK/p$size.pub"
+    import "$PIN" "$WORK/p$size.pem" --usage sign --label "imp-p$size-sign" --id "c$size"
+    imported "a P-$size key to sign" "imp-p$size-sign"
+    check "the P-$size key signs ECDSA-$hash on the token" \
+        p11 --sign --mechanism "ECDSA-$hash" --signature-format openssl --id "c$size" \
+        -i "$WORK/msg" -o "$WORK/p$size.sig"
+    check "the P-$size signature verifies with the host's public key" \
+        openssl dgst "-${hash,,}" -verify "$WORK/p$size.pub" -signature "$WORK/p$size.sig" "$WORK/msg"
+
+    import "$PIN" "$WORK/p$size.pem" --usage derive --label "imp-p$size-derive" --id "d$size"
+    imported "a P-$size key to derive" "imp-p$size-derive"
+    p11 --list-objects --type privkey --id "d$size" > "$WORK/derive" 2>&1 ||
+        { cat "$WORK/derive" >&2; echo "import_tool_test: cannot list the derive key" >&2; exit 1; }
+    check "the P-$size key derives and does nothing else" grep -q 'Usage: *derive$' "$WORK/derive"
+done
+
 import "$PIN" "$WORK/p256.pem" --usage sign --label imp-noid
 check "a key imports without an ID" test "$STATUS" -eq 0
 check "the tool reports the ID the module chose (a SHA-1)" \
@@ -181,7 +210,6 @@ check "a P-256 key with a compressed point, explicit parameters and no public ke
 check "that key signs ECDSA-SHA256 on the token" \
     p11 --sign --mechanism ECDSA-SHA256 --signature-format openssl --id 0a05 \
     -i "$WORK/msg" -o "$WORK/odd.sig"
-openssl pkey -in "$WORK/p256.pem" -pubout -out "$WORK/p256.pub"
 check "its signature verifies with the host's public key" \
     openssl dgst -sha256 -verify "$WORK/p256.pub" -signature "$WORK/odd.sig" "$WORK/msg"
 
