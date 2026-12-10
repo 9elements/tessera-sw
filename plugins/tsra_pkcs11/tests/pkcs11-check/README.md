@@ -1,10 +1,9 @@
-# Second conformance gate: pkcs11-check
+# Conformance gate: pkcs11-check
 
 [pkcs11-check](https://github.com/mingulov/pkcs11-check) (MIT OR Apache-2.0)
 is a black-box PKCS#11 test client written in Python: several thousand pytest
 cases for return codes, templates and attributes, sessions and objects,
-memory-safety probes and crypto round trips. It is a second, independent
-oracle next to Google pkcs11test (`../pkcs11test`). It has one maintainer and
+memory-safety probes and crypto round trips. It has one maintainer and
 frequent releases, so it runs from a hash-pinned install, never from a
 floating version.
 
@@ -30,10 +29,11 @@ and fails unless every listed test passed. A listed test that failed, is an
 xfail, was skipped, does not exist (renamed upstream) or crashed fails the
 gate, and so does any crash in the run that `baseline.txt` does not list.
 
-`--pr` is the same gate for the listed tests in the return-code, security and
-attribute files (`PR_FILES` in `run.sh`). It is the part that fits the per-PR
-budget of three minutes, and the pkcs11 workflow runs it on every pull
-request.
+`--pr` is the same gate for the listed tests in the files `PR_FILES` in
+`run.sh` names: return codes, security probes, attributes, data objects,
+buffers, digests, mechanism flags, multi-part calls and known answers. It is
+the part that fits the per-PR budget of three minutes, and the pkcs11
+workflow runs it on every pull request.
 
 `--full` runs the whole fast profile. On top of the gate rules it fails when a
 test passes that is neither listed nor in `baseline.txt`: that test belongs on

@@ -911,14 +911,11 @@ login case in a process of its own, because the first login of a process
 provisions the emulated partition with its PIN). So it needs the emulator or
 hardware build (see the CMakeLists.txt header for
 the build/run recipe; `TSRA_PKCS11_MODULE` points it at a module,
-`TSRA_PKCS11_TEST_PIN` overrides the test PIN). `tests/pkcs11test/` is
-the conformance gate: it builds Google's PKCS#11 conformance program at a
-pinned revision and requires every test on its include-list to pass, on the
-memory store and again on a file store seeded with objects, which is how spec
-behaviour is kept from regressing as pieces land (the list grows with them;
-see the README there). `tests/pkcs11-check/` is a second, independent
-conformance gate of the same kind: pkcs11-check, pinned with every dependency
-by hash, against its own include-list (see the README there). The functional
+`TSRA_PKCS11_TEST_PIN` overrides the test PIN). `tests/pkcs11-check/` is
+the conformance gate: it runs pkcs11-check, pinned with every dependency by
+hash and as released, and requires every test on its include-list to pass,
+which is how spec behaviour is kept from regressing (see the README there).
+The functional
 suite also links the host's OpenSSL as an oracle (`utils/host_crypto.hpp`:
 HMAC, HKDF, AES-CBC, AES key wrap, ECDSA verification, ECDH, RSA signatures and
 OAEP, and the `CKM_RSA_AES_KEY_WRAP` blob builder), checked against published
@@ -944,9 +941,8 @@ pkcs11-provider's own test suite (`tests/pkcs11-provider/`) and OpenSC
 p11test against a golden result (`tests/p11test/`).
 `.github/workflows/pkcs11-nightly.yml` adds the rest: the functional suite
 under ASan and UBSan on both stores, the full pkcs11-check run against its
-baseline, the unfiltered pkcs11test run against
-`tests/pkcs11test/offlist.md` and pkcs11-tool thread and import-refusal
-smokes (`tests/nightly/`), and runs the interop checks again.
+baseline and pkcs11-tool thread and import-refusal smokes
+(`tests/nightly/`), and runs the interop checks again.
 `tests/CONFORMANCE.md` summarises every external tool: its version, where it
 runs, its counts and what stays off. `tests/HARDWARE.md` lists what only a
 device can show, and how to run the same suites on one.

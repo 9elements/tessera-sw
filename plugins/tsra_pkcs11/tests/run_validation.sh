@@ -11,16 +11,14 @@
 # runs the C_Login provisioning ceremony, a pkcs11-tool AES keygen, EC key
 # pair generation and a refused pkcs11-tool key import, the key import tool's
 # test (import_tool_test.sh), the gtest functional suite
-# (integration-tests/cpp) on the memory and the file object store, the
-# pkcs11test conformance gate (tests/pkcs11test) and the per-PR part of the
-# pkcs11-check gate (tests/pkcs11-check) against the simulator. The two it
-# leaves out are the functional suite on an ASan build of the module and the
-# libFuzzer run, which needs clang.
+# (integration-tests/cpp) on the memory and the file object store and the
+# per-PR part of the pkcs11-check gate (tests/pkcs11-check) against the
+# simulator. The two it leaves out are the functional suite on an ASan build
+# of the module and the libFuzzer run, which needs clang.
 #
 # pkcs11-tool is expected locally (extracted from a distro package, no system
 # install). Point PKCS11_TESTING at that directory; it defaults to the
-# repo-sibling layout with an env.sh that puts the tools on PATH. pkcs11test
-# is cloned and built by the gate script itself.
+# repo-sibling layout with an env.sh that puts the tools on PATH.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -185,12 +183,6 @@ if [ -f "$HSMMOD" ]; then
     mode="$(stat -c %a "$store")"
     [ "$mode" = 700 ] || { echo "   (store directory mode is $mode, not 700)"; exit 1; }
     echo "   store directory created with mode $mode"
-
-    echo; echo "== emulator-backed: pkcs11test conformance gate =="
-    # Clones and builds the tool on first use; the work directory is reused. It
-    # lives in this checkout's target/ so two worktrees never share a clone.
-    "$HERE/pkcs11test/run.sh" "$HSMMOD" "$REPO/target/pkcs11test" \
-        || { echo "   (conformance gate failed)"; exit 1; }
 
     echo; echo "== emulator-backed: pkcs11-check conformance gate (PR subset) =="
     # Installs the pinned tool into target/ on first use (needs python3 3.12

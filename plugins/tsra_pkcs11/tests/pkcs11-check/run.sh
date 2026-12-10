@@ -39,8 +39,11 @@ BASELINE="$HERE/baseline.txt"
 # The tool runs as released, and the tests that take random data from the
 # token fail on its answer CKR_RANDOM_NO_RNG (the commented block in the list).
 FLOOR=1059
-# The --pr subset: return-value rules, the security probes and attributes.
-PR_FILES='^testcases/(ckr/|security/|test_attribute_|test_set_?attr)'
+# The --pr subset: return-value rules, the security probes, attributes, data
+# objects, buffers, digests, mechanism flags, multi-part calls and known
+# answers.
+PR_FILES='^testcases/(ckr/|security/|test_attribute_|test_set_?attr'
+PR_FILES+='|(test_data_objects|test_buffers|test_kat|test_mech_digest|test_mech_flags|test_mech_multipart)\.py)'
 # pip itself is not in requirements.txt: it runs from its wheel.
 PIP_WHEEL=pip-26.2-py3-none-any.whl
 PIP_URL=https://files.pythonhosted.org/packages/62/36/a3aed958d60531cb442b7ab4596cda7b3621cfb916f8ae1d6769795c7dc1/$PIP_WHEEL

@@ -18,11 +18,10 @@
  *
  * The PIN is the first line of standard input, never an argument, so it shows
  * in no process list. --blob writes the wrapped key to a new file instead of
- * unwrapping it, for a caller that unwraps it itself (the conformance gate's
- * RSA fixture). Without --id the module names both objects by the SHA-1 of
- * the modulus or of the uncompressed EC point. The tool reports the ID, the
- * given one or the one it reads back; a failed read-back leaves it out of
- * the report, not the key off the token.
+ * unwrapping it, for a caller that unwraps it itself. Without --id the module
+ * names both objects by the SHA-1 of the modulus or of the uncompressed EC
+ * point. The tool reports the ID, the given one or the one it reads back; a
+ * failed read-back leaves it out of the report, not the key off the token.
  *
  * Accepted keys: RSA of 2048, 3072 or 4096 bits with two primes and a public
  * exponent of at most 4 bytes, which sign or decrypt, and EC on P-256, P-384

@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 #
-# pkcs11-check include-list for tsra_pkcs11, the second conformance gate.
+# pkcs11-check include-list for tsra_pkcs11, the conformance gate.
 #
 # Every test named here must PASS: run.sh fails if a listed test fails, is an
 # xfail, is skipped, does not exist or crashes, and if anything in the run

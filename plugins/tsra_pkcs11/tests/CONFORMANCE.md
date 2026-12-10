@@ -15,22 +15,14 @@ on Ubuntu 24.04 and 26.04 alike.
 
 ## Conformance gates
 
-**Google pkcs11test**, revision `2cbe462c` with three fixture patches
-(`tests/pkcs11test/`). Per PR, on both releases: the 161 tests of
-`include-list.txt` must pass, run and assert, once on the memory store and
-once on a file store seeded with objects. Nightly: all 330 tests, and every
-test off the list must stay in its bucket of `offlist.md` (169: DES, AES-ECB,
-MD5, RSA keys the token does not make, plaintext HMAC keys, the Security
-Officer, random numbers, plaintext import, non-sensitive keys, entry points
-the module does not offer, two SDK limits and one spec reading).
-
 **pkcs11-check** 0.2.3, pinned with every dependency by hash, as released
-(`tests/pkcs11-check/`). Per PR, on both releases: the 316 listed tests in
-the return-code, security and attribute files. Nightly: the whole fast
-profile, where the 1059 listed tests must pass and nothing else may pass
-outside `baseline.txt`. Its README says what stays off and why; the tests
-that take random data from the token, which has no generator, are among
-them.
+(`tests/pkcs11-check/`). Per PR, on both releases: the 496 listed tests in
+the files on return codes, security probes, attributes, data objects,
+buffers, digests, mechanism flags, multi-part calls and known answers.
+Nightly: the whole fast profile, where the 1059 listed tests must pass and
+nothing else may pass outside `baseline.txt`. Its README says what stays off
+and why; the tests that take random data from the token, which has no
+generator, are among them.
 
 **OpenSC p11test** 0.27.1 (`tests/p11test/`), built alone against cmocka.
 Per PR and nightly, in the container. The token holds one key of each kind:
@@ -46,7 +38,7 @@ them empty: p11test 0.27.1 gives a secret key no mechanisms (its secret-key
 search never sets the key's type, so its mechanism table skips AES), and it
 knows no wrap or unwrap mechanism the token offers (the token's only one is
 `CKM_RSA_AES_KEY_WRAP`, for unwrap). No setup change reaches either; AES
-and the unwrap are covered by the functional suite and pkcs11test.
+and the unwrap are covered by the functional suite.
 `wait_test` skips (it needs an interactive card insertion), and
 `derive_tests` fails by design: it reads the ECDH secret back, which never
 leaves the device.
@@ -108,8 +100,8 @@ is judged by its output and a proof that the token did the work:
 Each check is a script that takes the module and finds the simulator through
 `TSRA_DDI_ARGS`, `TSRA_PKCS11_ID` and `TSRA_PKCS11_OBK_PATH`, as
 `tests/start_sock_server.sh` sets them up in CI and `tests/run_validation.sh`
-locally. pkcs11test, the per-PR part of pkcs11-check and the import tool's
-test run in `run_validation.sh`. p11test, pkcs11-provider's suite and the
+locally. The per-PR part of pkcs11-check and the import tool's test run in
+`run_validation.sh`. p11test, pkcs11-provider's suite and the
 interop checks need the container's packages:
 
 ```sh

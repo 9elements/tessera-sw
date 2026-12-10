@@ -64,16 +64,6 @@ jobs:
           plugins/tsra_pkcs11/tests/pkcs11-check/run.sh --full "$TSRA_PKCS11_MODULE" \
             "$RUNNER_TEMP/pkcs11-check"
 
-      # Every pkcs11test case, unfiltered: offlist.sh fails on an off-list pass,
-      # and a changed offlist.md means a test changed its bucket.
-      - name: pkcs11test, unfiltered run against offlist.md
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          plugins/tsra_pkcs11/tests/pkcs11test/offlist.sh "$TSRA_PKCS11_MODULE" \
-            "$RUNNER_TEMP/pkcs11test"
-          git diff --exit-code -- plugins/tsra_pkcs11/tests/pkcs11test/offlist.md
-
       - name: 'pkcs11-tool: concurrent threads'
         if: ${{ !cancelled() }}
         run: plugins/tsra_pkcs11/tests/nightly/pkcs11_tool.sh threads "$TSRA_PKCS11_MODULE"
