@@ -4,11 +4,11 @@
 #
 # pkcs11-provider's own test suite against the module, with the provider the
 # distribution ships in front of it: the suite's release tarball at the
-# package's version, pinned by hash and patched (keygen.patch), its test
-# programs built with meson, and setup.sh in place of the suite's own token
-# setup. Every test in include-list.txt must pass; offlist.md gives the
-# reason for each test of the suite that is not listed, and the run fails
-# when a test of the suite is in neither.
+# package's version, pinned by hash and run as released, its test programs
+# built with meson, and setup.sh in place of the suite's own token setup.
+# Every test in include-list.txt must pass; offlist.md gives the reason for
+# each test of the suite that is not listed, and the run fails when a test of
+# the suite is in neither.
 #
 #   run.sh <module.so> [work-dir]
 #
@@ -54,7 +54,7 @@ mkdir -p "$WORK"
 chmod 700 "$WORK"
 WORK="$(cd "$WORK" && pwd)"
 
-echo "== the suite at $VERSION, patched =="
+echo "== the suite at $VERSION =="
 if ! echo "$SHA256  $WORK/$TARBALL" | sha256sum -c --status > /dev/null 2>&1; then
     curl -fsSL --retry 3 -o "$WORK/$TARBALL" "$URL" || fail "cannot download $URL"
     echo "$SHA256  $WORK/$TARBALL" | sha256sum -c --status ||
@@ -63,9 +63,6 @@ fi
 SRC="$WORK/pkcs11-provider-$VERSION"
 rm -rf "$SRC" "$WORK/build" "$WORK/store"
 tar -xJf "$WORK/$TARBALL" -C "$WORK" || fail "cannot unpack $TARBALL"
-for patch in "$HERE"/*.patch; do
-    patch -s -p1 -d "$SRC" < "$patch" || fail "$(basename "$patch") does not apply to $VERSION"
-done
 
 echo "== its test programs =="
 meson setup "$WORK/build" "$SRC" > "$WORK/meson.log" 2>&1 ||

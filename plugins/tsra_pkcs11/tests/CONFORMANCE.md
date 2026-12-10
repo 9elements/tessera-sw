@@ -53,17 +53,17 @@ leaves the device.
 
 **pkcs11-provider's test suite**, release 1.2.0, the version of the Ubuntu
 26.04 package (`tests/pkcs11-provider/`). Per PR and nightly, in the
-container, with the distribution's provider in front of the module and
-`setup.sh` in place of the suite's own token setup. 11 of its 30 tests must
-pass: `basic`, `certs`, `democa`, `digest`, `ecc`, `oaepsha2` (on an RSA key
-that decrypts), `pubkey`, `readkeys`, `rsapss`, `session` and `tls`.
-`keygen.patch` cuts the RSA and dual-use EC key generation from `basic` and
-the token-generated TLS key exchange from `tls`. `offlist.md` gives the
-reason for each of the other 19: Ed25519, Ed448, X25519, X448 and ML-DSA
-keys; RSA key generation; ECDH; plaintext key import (AES, HKDF, host keys);
-raw RSA and PKCS#1 v1.5; random numbers; kryoptic's PIN lock; RSA keys with
-an allowed-mechanism list; tlsfuzzer; and a mandatory `provider=pkcs11` query,
-which the SDK's session seed does not survive.
+container, the suite runs as released, with the distribution's provider in
+front of the module and `setup.sh` in place of its own token setup. 9 of
+its 30 tests must pass: `certs`, `democa`, `digest`, `ecc`, `oaepsha2` (on
+an RSA key that decrypts), `pubkey`, `readkeys`, `rsapss` and `session`.
+`offlist.md` gives the reason for each of the other 21: Ed25519, Ed448,
+X25519, X448 and ML-DSA keys; RSA key generation and EC keys that sign and
+derive (`basic` and `tls` end with them); ECDH; plaintext key import (AES,
+HKDF, host keys); raw RSA and PKCS#1 v1.5; random numbers; kryoptic's PIN
+lock; RSA keys with an allowed-mechanism list; tlsfuzzer; and a mandatory
+`provider=pkcs11` query, which the SDK's session seed does not survive. The
+TLS handshakes with token keys run in the nginx check below.
 
 ## Applications
 
