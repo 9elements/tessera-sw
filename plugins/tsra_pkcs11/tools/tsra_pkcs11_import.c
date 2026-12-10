@@ -14,14 +14,12 @@
  *   tsra_pkcs11_import --module <module.so> --key <key.pem>
  *                      --usage sign|decrypt|derive [--label <label>]
  *                      [--id <hex>] [--slot <id>]
- *   tsra_pkcs11_import --module <module.so> --key <key.pem> --blob <out-file>
  *
  * The PIN is the first line of standard input, never an argument, so it shows
- * in no process list. --blob writes the wrapped key to a new file instead of
- * unwrapping it, for a caller that unwraps it itself. Without --id the module
- * names both objects by the SHA-1 of the modulus or of the uncompressed EC
- * point. The tool reports the ID, the given one or the one it reads back; a
- * failed read-back leaves it out of the report, not the key off the token.
+ * in no process list. Without --id the module names both objects by the SHA-1
+ * of the modulus or of the uncompressed EC point. The tool reports the ID, the
+ * given one or the one it reads back; a failed read-back leaves it out of the
+ * report, not the key off the token.
  *
  * Accepted keys: RSA of 2048, 3072 or 4096 bits with two primes and a public
  * exponent of at most 4 bytes, which sign or decrypt, and EC on P-256, P-384
@@ -40,16 +38,14 @@
  * store settings from the environment, as in every process that loads it; the
  * key pair outlives the tool only in the file store (TSRA_PKCS11_PERSIST=1).
  *
- * Exit status: 0 when the key is on the token (or the blob written), 1 when
- * the import fails, 2 for a usage error.
+ * Exit status: 0 when the key is on the token, 1 when the import fails, 2 for
+ * a usage error.
  */
 
 #include "tsra_pkcs11_compat.h"
 #include "tsra_pkcs11_key.h"
 
 #include <dlfcn.h>
-#include <errno.h>
-#include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <openssl/bn.h>
@@ -83,7 +79,6 @@
     "usage: tsra_pkcs11_import --module <module.so> --key <key.pem>\n"                             \
     "                          --usage sign|decrypt|derive [--label <label>]\n"                    \
     "                          [--id <hex>] [--slot <id>]\n"                                       \
-    "       tsra_pkcs11_import --module <module.so> --key <key.pem> --blob <out-file>\n"           \
     "The PIN is read from the first line of standard input, a pipe or a file.\n"                   \
     "The key outlives the tool only in the file store (TSRA_PKCS11_PERSIST=1).\n"
 
@@ -238,10 +233,6 @@ static bool check_key(EVP_PKEY *key, const char *usage, CK_KEY_TYPE *type, CK_AT
         );
         return false;
     }
-    if (usage == NULL)
-    {
-        return true; /* --blob: the caller's unwrap template decides */
-    }
     if (strcmp(usage, "sign") == 0)
     {
         *attr = CKA_SIGN;
@@ -292,10 +283,13 @@ static bool encode_as_named(EVP_PKEY *key)
 int main(int argc, char **argv)
 {
     static const struct option OPTIONS[] = {
-        { "module", required_argument, NULL, 'm' }, { "key", required_argument, NULL, 'k' },
-        { "usage", required_argument, NULL, 'u' },  { "label", required_argument, NULL, 'l' },
-        { "id", required_argument, NULL, 'i' },     { "slot", required_argument, NULL, 's' },
-        { "blob", required_argument, NULL, 'b' },   { NULL, 0, NULL, 0 },
+        { "module", required_argument, NULL, 'm' },
+        { "key", required_argument, NULL, 'k' },
+        { "usage", required_argument, NULL, 'u' },
+        { "label", required_argument, NULL, 'l' },
+        { "id", required_argument, NULL, 'i' },
+        { "slot", required_argument, NULL, 's' },
+        { NULL, 0, NULL, 0 },
     };
     const char *module = NULL;
     const char *key_path = NULL;
@@ -303,7 +297,6 @@ int main(int argc, char **argv)
     const char *label = NULL;
     const char *id_hex = NULL;
     const char *slot_arg = NULL;
-    const char *blob_path = NULL;
     int opt = 0;
     while ((opt = getopt_long(argc, argv, "", OPTIONS, NULL)) != -1)
     {
@@ -327,19 +320,12 @@ int main(int argc, char **argv)
         case 's':
             slot_arg = optarg;
             break;
-        case 'b':
-            blob_path = optarg;
-            break;
         default:
             fputs(USAGE, stderr);
             return EXIT_USAGE;
         }
     }
-    /* --blob writes the wrapped key only, so the object options have no use there. */
-    bool blob_only = (blob_path != NULL);
-    bool object_opts = (usage != NULL) || (label != NULL) || (id_hex != NULL);
-    if ((optind != argc) || (module == NULL) || (key_path == NULL) ||
-        (blob_only ? object_opts : (usage == NULL)))
+    if ((optind != argc) || (module == NULL) || (key_path == NULL) || (usage == NULL))
     {
         fputs(USAGE, stderr);
         return EXIT_USAGE;
@@ -407,7 +393,6 @@ int main(int argc, char **argv)
     unsigned char kek[KEK_BYTES];
     char pin[PIN_MAX];
     size_t pin_len = 0;
-    FILE *out = NULL;
     CK_SLOT_ID *slots = NULL;
     unsigned char *got_id = NULL;
     CK_KEY_TYPE type = CKK_RSA;
@@ -572,39 +557,6 @@ int main(int argc, char **argv)
     );
     blob_len += (size_t)part + (size_t)last;
 
-    if (blob_only)
-    {
-        /* A new file for its owner alone: an existing one would keep its mode
-         * and could be open in another process. O_EXCL follows no link. */
-        int fd = open(blob_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (fd < 0)
-        {
-            fprintf(
-                stderr,
-                "tsra_pkcs11_import: cannot create %s: %s\n",
-                blob_path,
-                strerror(errno)
-            );
-            goto cleanup;
-        }
-        out = fdopen(fd, "wb");
-        if (out == NULL)
-        {
-            (void)close(fd); /* fdopen failed, so the descriptor is still ours */
-        }
-        bool written = (out != NULL) && (fwrite(blob, 1, blob_len, out) == blob_len);
-        written = (out != NULL) && (fclose(out) == 0) && written;
-        out = NULL;
-        if (!written)
-        {
-            (void)unlink(blob_path); /* ours: no partial blob stays behind */
-            fprintf(stderr, "tsra_pkcs11_import: cannot write %s\n", blob_path);
-            goto cleanup;
-        }
-        status = 0;
-        goto cleanup;
-    }
-
     CK_OBJECT_CLASS cls = CKO_PRIVATE_KEY;
     CK_RSA_PKCS_OAEP_PARAMS oaep = { CKM_SHA256, CKG_MGF1_SHA256, CKZ_DATA_SPECIFIED, NULL_PTR, 0 };
     CK_RSA_AES_KEY_WRAP_PARAMS wrap = { KEK_BYTES * CHAR_BIT, &oaep };
@@ -662,10 +614,6 @@ int main(int argc, char **argv)
     printf("\n");
 
 cleanup:
-    if ((out != NULL) && (fclose(out) != 0))
-    {
-        status = 1;
-    }
     free(slots);
     free(got_id);
     OPENSSL_cleanse(kek, sizeof(kek));

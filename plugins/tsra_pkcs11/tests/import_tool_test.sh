@@ -10,14 +10,12 @@
 # P-384 and P-521 keys each sign (the host verifies) and derive (listed with
 # that usage alone), and a P-256 key stored with a compressed point, explicit
 # parameters and no public key signs. The tool reports the ID it was given, a
-# 300-byte one included, or the one the module chose; --blob writes an
-# owner-only blob of the length the module expects of the key, and refuses a
-# file that exists. Refusals (exit 1, the reason printed, no object left): a
-# wrong PIN, a PIN line too long or with a NUL byte, a file without a key, an
-# encrypted key (an empty passphrase too), RSA-1024, an RSA-2048 key of three
-# primes or with a 5-byte public exponent, P-224, Ed25519 and a usage that
-# does not suit the key. Usage errors (exit 2): a missing usage, --blob with
-# a usage, an ID that is not hex and a slot that is not a number.
+# 300-byte one included, or the one the module chose. Refusals (exit 1, the
+# reason printed, no object left): a wrong PIN, a PIN line too long or with a
+# NUL byte, a file without a key, an encrypted key (an empty passphrase too),
+# RSA-1024, an RSA-2048 key of three primes or with a 5-byte public exponent,
+# P-224, Ed25519 and a usage that does not suit the key. Usage errors (exit 2): a missing usage, an ID that
+# is not hex and a slot that is not a number.
 #
 #   import_tool_test.sh <module.so>
 #
@@ -187,21 +185,6 @@ check "a key imports with a 300-byte ID" test "$STATUS" -eq 0
 check "the tool reports the 300-byte ID" grep -q "with ID $long_id\$" "$WORK/out"
 n="$(objects imp-long-id)"
 check "the 300-byte ID import leaves a private and a public key" test "$n" -eq 2
-# The RSA-OAEP of the key-encryption key under the partition's RSA-2048 key
-# (256 bytes), then the 138-byte PKCS#8 P-256 key wrapped with RFC 5649
-# (padded to 144, plus 8).
-P256_BLOB_LEN=408
-import "$PIN" "$WORK/p256.pem" --blob "$WORK/p256.blob"
-check "--blob writes the wrapped key" test "$STATUS" -eq 0
-check "the P-256 blob has the length the module expects of a P-256 key ($P256_BLOB_LEN bytes)" \
-    test "$(stat -c %s "$WORK/p256.blob")" -eq "$P256_BLOB_LEN"
-check "the blob is the owner's alone" test "$(stat -c %a "$WORK/p256.blob")" = 600
-printf 'keep\n' > "$WORK/old.blob"
-chmod 644 "$WORK/old.blob"
-import "$PIN" "$WORK/p256.pem" --blob "$WORK/old.blob"
-check "--blob refuses an existing file" test "$STATUS" -eq 1
-check "--blob says why it refuses an existing file" grep -q 'cannot create .*File exists' "$WORK/out"
-check "--blob leaves an existing file as it was" test "$(cat "$WORK/old.blob")" = keep
 openssl ec -in "$WORK/p256.pem" -conv_form compressed -param_enc explicit -no_public \
     -out "$WORK/p256-odd.pem" 2> /dev/null
 import "$PIN" "$WORK/p256-odd.pem" --usage sign --label imp-odd --id 0a05
@@ -274,9 +257,6 @@ usage_error()
 }
 import "$PIN" "$WORK/p256.pem" --label no-usage
 usage_error "a missing usage" '^usage:' no-usage
-import "$PIN" "$WORK/p256.pem" --blob "$WORK/other.blob" --usage sign --label bad-blob-usage
-usage_error "--blob with a usage" '^usage:' bad-blob-usage
-check "--blob with a usage writes no blob" test ! -e "$WORK/other.blob"
 import "$PIN" "$WORK/p256.pem" --usage sign --label bad-id --id 0g
 usage_error "an ID that is not hex" '--id 0g is not hex' bad-id
 import "$PIN" "$WORK/p256.pem" --usage sign --label bad-slot --slot first
