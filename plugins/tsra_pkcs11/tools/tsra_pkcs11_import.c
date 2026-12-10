@@ -231,10 +231,11 @@ static bool check_key(EVP_PKEY *key, const char *usage, CK_KEY_TYPE *type, CK_AT
     }
     else
     {
+        const char *name = EVP_PKEY_get0_type_name(key);
         fprintf(
             stderr,
             "tsra_pkcs11_import: a key of type %s is not supported (RSA or EC)\n",
-            EVP_PKEY_get0_type_name(key)
+            (name != NULL) ? name : "(unnamed)"
         );
         return false;
     }
