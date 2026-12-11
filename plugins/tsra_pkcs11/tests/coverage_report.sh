@@ -11,6 +11,8 @@
 set -euo pipefail
 
 TARGET_DIR="${1:?usage: coverage_report.sh <cargo target dir>}"
+# Absolute, because gcov runs from a work directory of its own.
+TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 mapfile -t OBJ < <(find "$TARGET_DIR" -type d -path '*/CMakeFiles/tsra_pkcs11.dir/src')
 if [ "${#OBJ[@]}" -ne 1 ]; then
     echo "coverage_report: ${#OBJ[@]} builds of the module in $TARGET_DIR, not one" >&2
