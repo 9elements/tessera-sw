@@ -18,22 +18,20 @@ the spec requires). Implemented so far:
   `C_GetFunctionList` returns the 2.40 table.
   `C_GetMechanismList` reports only the thirty-three mechanisms below, and
   `C_GetTokenInfo` the real session counts (at most 256 sessions).
-  The module locks with its own mutex: `C_Initialize` accepts application
-  mutex callbacks only together with `CKF_OS_LOCKING_OK` and refuses them
-  without it with `CKR_CANT_LOCK`.
+  See Threads, processes and fork for the locking rules.
 - **`C_Login`**: runs the TSRA provisioning ceremony and opens one device
   session for the token. On a provisioned partition it first checks the PIN
   with a device session; on a partition that is not provisioned (after
   power-on, or after a reset) it provisions it. Either way it then registers
   the SDK's recovery callbacks with that credential and the material in the
   resiliency directory (see Configuration), so the SDK can restore the
-  partition after a reset, in this process and in the others logged in on
-  the same directory (one order needs a new login; see Key storage and key
-  lifetime). The steps run under the directory's lock, so
-  concurrent first logins of several processes run one after the other. Login
-  state is per token, so every PKCS#11 session of the slot shares that one
-  device session. It closes at `C_Logout`, when the slot's last session
-  closes, and at `C_Finalize`. The token has one user; see User role and PIN.
+  partition after a reset, in this process and in the others logged in on the
+  same directory (see Resets, migration and recovery). The steps run under the
+  directory's lock, so concurrent first logins of several processes run one
+  after the other. Login state is per token, so every PKCS#11 session of the
+  slot shares that one device session. It closes at `C_Logout`, when the
+  slot's last session closes, and at `C_Finalize`. The token has one user; see
+  User role and PIN.
 - **Host objects** — `C_CreateObject` / `C_DestroyObject` / `C_GetAttributeValue`
   / `C_SetAttributeValue` / `C_GetObjectSize` / `C_FindObjects*` against the
   host object store: in memory, or token objects in files with
@@ -289,7 +287,7 @@ the spec requires). Implemented so far:
 - **One user, no PIN management.** There is no Security Officer, and
   `C_InitToken`, `C_InitPIN` and `C_SetPIN` are not supported. A wrong PIN
   returns `CKR_FUNCTION_FAILED`, not `CKR_PIN_INCORRECT`. See User role and
-  PIN.
+  PIN, and its Unsupported PIN operations for changing the PIN.
 - **No random-number generator.** The device offers the host none, so the
   token does not set `CKF_RNG`, and `C_GenerateRandom` and `C_SeedRandom`
   return `CKR_RANDOM_NO_RNG`.
@@ -519,6 +517,16 @@ the spec requires). Implemented so far:
   `resiliency_dir` to another directory when the default does not suit (see
   Resiliency directory); the default, `/var/lib/tsra/resiliency`, needs
   `/var/lib/tsra` to exist.
+- **A recovery can delay a call.** A call that meets a reset of the
+  partition, as a live migration causes, waits while the SDK restores it:
+  well below a second on the simulator, and about 13 s (five retries with a
+  backoff from 400 ms) when the restore keeps failing. A call whose restore
+  failed for good returns `CKR_USER_NOT_LOGGED_IN` (-29) or
+  `CKR_DEVICE_ERROR`, while `C_GetSessionInfo` still reports the login: retry
+  the call later, and call `C_Logout` and `C_Login` when
+  `CKR_USER_NOT_LOGGED_IN` persists. See Resets, migration and recovery.
+  PKCS#11 has no device that restores itself, and returns
+  `CKR_USER_NOT_LOGGED_IN` only when no user is logged in.
 
 ## Key storage and key lifetime
 
@@ -566,54 +574,15 @@ What a token key survives:
 - Another process on the same device: yes. On the simulator every process of
   one server run shares the device (`persist.a_second_process_reads_the_private_object`
   unmasks a record key of another process). Hardware checklist item H-d.
-- A partition reset: yes. The next `C_Login` of any process, or the SDK
-  inside a running call, provisions the partition again with the material in
-  the resiliency directory (see Configuration), and the masked blobs unmask
-  as before. On the simulator this is `tsra_part_reset`
-  (`reset.a_new_process_logs_in_after_a_reset`). Processes logged in before
-  the reset keep their sessions when one of them restores the partition
-  first. When a process that was not logged in logs in first instead, it
-  provisions the partition again, and the SDK does not advance its restore
-  epoch for that: the other processes' calls fail after about 13 s with
-  `CKR_USER_NOT_LOGGED_IN`, and they log out and in again, which destroys
-  their private session objects. This holds until the SDK advances the
-  epoch itself.
+- A partition reset, as a live migration causes: yes. The next `C_Login` of
+  any process, or the SDK inside a running call, provisions the partition
+  again with the material in the resiliency directory, and the masked blobs
+  unmask as before; see Resets, migration and recovery, also for the one
+  order in which processes logged in before must log in again.
 - A power cycle: expected yes, with the same owner backup key, endorsement
   key and stored backup masking key, which the first login after power-on
   provisions the partition with; hardware checklist item H-e. The simulator
   keeps nothing over a restart.
-
-A reset or a live migration is meant to be invisible to the PKCS#11 caller:
-sessions, the login, object handles and operations in progress (a multi-part
-cipher or signature included) stay, and the next device call works with the
-same keys, except in the order above, where a process that was not logged in
-provisions the partition first. The simulator's reset (`tsra_part_reset`, the
-`reset.*` cases) shows this; on hardware it is still open (checklist item
-H-e). The SDK retries a device call that meets the reset and restores the
-partition in between, which delays that call (a restore takes well below a
-second on the simulator). When the restore keeps failing, the SDK gives up after
-five retries with a backoff from 400 ms, about 13 s in all. The call then
-returns `CKR_USER_NOT_LOGGED_IN` when its device session could not be
-renegotiated (-29), as a key operation does, and `CKR_DEVICE_ERROR` for the
-other device failures a reset leaves. Either way the session and the login
-stay. When the restore failed before it reached the device (the resiliency
-directory unreadable), a later call restores the partition; when it
-provisioned the partition but could not store the new backup masking key,
-only `C_Logout` and `C_Login` bring the process's keys back. The call
-holds the module lock all the while, so the process's other threads and a
-`fork()` wait for it, up to about 13 s. A key whose masked blob no longer
-unmasks, because the partition was provisioned with other material, is
-`CKR_KEY_HANDLE_INVALID` as before. A device session closed under the module
-(-42, which no reset causes and the SDK does not retry) is
-`CKR_USER_NOT_LOGGED_IN` too: log in again.
-
-The first `C_Login` after `C_Initialize` opens its first device session
-before the SDK's recovery is registered, so the SDK does not retry that
-session open. When other processes reopen their device sessions at the same
-moment, after a reset, the device is expected to answer it with a nonce
-mismatch (-24), as the simulator answers two session opens at once: the
-login then fails with `CKR_DEVICE_ERROR`, and a second `C_Login` is expected
-to succeed. Hardware checklist item H-e.
 
 ## Private objects at rest
 
@@ -657,6 +626,103 @@ holds the pair's masked blob, but the module only verifies and encrypts with
 it, and the device key does only what the pair was made for. A sealed record's
 header holds its key's masked blob in clear, but the AES ciphers take only a
 secret key, so no clear record can lend them either blob.
+
+## Resets, migration and recovery
+
+A live migration of the VM, or a firmware recovery, is expected to reset the
+partition: the device keeps the owner backup key it sealed at power-on, but
+wipes the partition's provisioning, its credential and masking keys, and the
+device sessions need renegotiating. The simulator's `tsra_part_reset` models
+this, and the suite makes the reset with it, which is how migration is
+exercised here; on hardware it is checklist item H-e.
+
+The SDK restores the partition when a call meets the reset: it provisions
+the partition again with the credential of the process's last successful
+login and the material in the resiliency directory (see Configuration), and
+reopens the device sessions. In every process logged in before the reset the
+PKCS#11 sessions and the login, object handles, operations in progress (a
+multi-part cipher or signature included), token and session keys and private
+objects stay, and the next call works with the same keys, except in the one
+order described below. A process that
+logs in after the reset restores the partition in its `C_Login`, also when
+the reset came while that login waited for the directory's lock. A new
+process's first login after a reset sets the credential: see After a reset
+under User role and PIN.
+
+**The delay.** The SDK retries a device call that meets the reset, with a
+backoff from 400 ms, and restores the partition in between; a call that
+restores takes well below a second on the simulator. The call holds the
+module lock meanwhile (see Threads, processes and fork).
+
+**A restore that fails.** The SDK gives up after five retries, about 13 s
+in all. The call then returns `CKR_USER_NOT_LOGGED_IN` when its device
+session could not be renegotiated (-29), as a key operation does, and
+`CKR_DEVICE_ERROR` for the other device failures a reset leaves. Either way
+the session and the login stay. When the restore failed before it reached
+the device (the resiliency directory unreadable), a later call restores the
+partition; when it provisioned the partition but could not store the new
+backup masking key, only `C_Logout` and `C_Login` bring the process's keys
+back. A key whose masked blob no longer unmasks, because the partition was
+provisioned with other material, is `CKR_KEY_HANDLE_INVALID`. A device
+session closed under the module (-42, which no reset causes and the SDK does
+not retry) is `CKR_USER_NOT_LOGGED_IN` too: log in again.
+
+**The order that needs a new login.** Processes logged in before the reset
+keep their sessions when one of them restores the partition first. When a
+process that was not logged in logs in first instead, it provisions the
+partition again, and the SDK does not advance its restore epoch for that:
+the other processes' next key operations fail after about 13 s with
+`CKR_USER_NOT_LOGGED_IN`, and they log out and in again, which destroys
+their private session objects. This holds until the SDK advances the epoch
+itself.
+
+**A first login beside a restore.** The first `C_Login` after
+`C_Initialize` opens its first device session before the SDK's recovery is
+registered, so the SDK does not retry that session open. When other
+processes reopen their device sessions at the same moment, after a reset,
+the device is expected to answer it with a nonce mismatch (-24), as the
+simulator answers two session opens at once: the login then fails with
+`CKR_DEVICE_ERROR`, and a second `C_Login` is expected to succeed.
+
+**What the simulator cannot show.** A power cycle, since the simulator keeps
+nothing over a restart, a firmware crash, and faults of the transport or of
+the host's disk beyond a refused write. `tests/RECOVERY.md` lists the faults
+the suite makes and those only hardware can show; checklist items H-e and
+H-f say what to run on a device.
+
+## Threads, processes and fork
+
+**Threads.** One module mutex serialises every call that uses sessions,
+objects or the device, so threads may share the module and its sessions. The
+module starts no threads and accepts `CKF_LIBRARY_CANT_CREATE_OS_THREADS`; for
+application mutex callbacks see the deviation Fork and application mutexes. A
+call that waits out a recovery holds the mutex up to about 13 s (see Resets,
+migration and recovery); every other call of the process waits for it, and so
+does a `fork()`. PKCS#11 leaves `C_Finalize` while other threads are inside
+calls undefined; the module looks up its state under the mutex, so a call that
+waited for the mutex while `C_Finalize` held it returns
+`CKR_CRYPTOKI_NOT_INITIALIZED`, or `CKR_SESSION_HANDLE_INVALID` for a session
+the finalize closed. Slots are not hot-pluggable, and `C_WaitForSlotEvent`
+never blocks: it returns `CKR_NO_EVENT` with `CKF_DONT_BLOCK` and
+`CKR_FUNCTION_NOT_SUPPORTED` without it.
+
+**Processes.** Processes on one host share the partition, the file store,
+whose every operation takes the store directory's `flock`, and the resiliency
+directory, whose `flock` serialises first logins and restores and whose
+restore epoch tells the other processes to reopen their device sessions; see
+Resets, migration and recovery for the one order in which they must log in
+again. Each process logs in with a device session of its own, so the device's
+session capacity bounds how many processes are logged in at once (checklist
+item H-h). The kernel drops a killed process's locks, so it blocks no other
+process's recovery (`tests/RECOVERY.md`, R-j). A process killed during its
+first login after power-on, after the device took the owner backup key and
+before `mobk.bin` was written, is expected to leave a partition whose logins
+fail until a power cycle (checklist item H-c). The OpenSSL provider can share
+the partition and the key files; see the warning under Resiliency directory
+before it uses its own resiliency on the same partition.
+
+**Fork.** The deviation Fork and application mutexes says what a forked child
+inherits and what it calls before it uses the token.
 
 ## Layering
 
@@ -775,8 +841,8 @@ backup masking keys and endorsement keys. The directory holds:
   through the module, named and laid out as in the OpenSSL provider's
   resiliency storage. The SDK's own restore advances the epoch, so the
   other processes logged in on the directory reopen their device sessions;
-  a login that provisions the partition does not (see Key storage and key
-  lifetime).
+  a login that provisions the partition does not (see Resets, migration and
+  recovery).
 - `mobk.bin`: the masked owner backup key, which the first `C_Login` after
   power-on stores.
 - `pota_private_key.der` (an ECPrivateKey DER) and `pota_public_key.der` (its
@@ -845,10 +911,8 @@ its slot is listed, but `C_GetTokenInfo`, `C_OpenSession`,
 names the revisions the device serves.
 
 - `C_Login` as `CKU_USER` is the only login; `C_LoginUser` is the same call
-  and ignores the username. `CKU_SO` returns `CKR_USER_TYPE_INVALID`.
-  `C_InitToken`, `C_InitPIN` and `C_SetPIN` return
-  `CKR_FUNCTION_NOT_SUPPORTED`: the device session has no Security Officer
-  and no PIN change.
+  and ignores the username. `CKU_SO` returns `CKR_USER_TYPE_INVALID`: the
+  device session has no Security Officer.
 - A PIN has 4 to 16 bytes. It becomes the credential PIN zero-padded to 16
   bytes, unhashed, so the OpenSSL provider can present the same credential
   as raw bytes to the same partition. A PIN of another length returns `CKR_PIN_LEN_RANGE`, a PIN with
@@ -877,6 +941,25 @@ resiliency directory and open the device node takes over the token's keys
 with the first login after a reset, with any PIN, and a mistyped PIN there
 locks out the real one: protect the resiliency directory like the owner
 backup key, readable by the service account only.
+
+### Unsupported PIN operations
+
+`C_InitToken`, `C_InitPIN` and `C_SetPIN` return
+`CKR_FUNCTION_NOT_SUPPORTED`. The device's V1 session, which the module
+opens at API revision 1.0, has no PIN change, and the SDK changes a
+credential only on a V2 session. The module reads no retry counter from the
+device, so `C_GetTokenInfo` never sets `CKF_USER_PIN_COUNT_LOW`,
+`CKF_USER_PIN_FINAL_TRY`, `CKF_USER_PIN_LOCKED` or
+`CKF_USER_PIN_TO_BE_CHANGED`.
+
+The PIN is fixed when the partition is provisioned, by the first `C_Login`
+after power-on; what a reset does to it is under After a reset. To change
+the PIN, stop every application that uses the token, power-cycle the device
+and log in first with the new PIN. With the same owner backup key and
+resiliency directory, the token's keys are expected to come back under the
+new PIN (checklist items H-e and H-f); every application then logs in with
+it. This is the first-login rule that Trust boundary and After a reset
+describe as a risk.
 
 ## Using the token from applications
 

@@ -124,12 +124,12 @@ and the result of the last hardware run.
 ### H-e Power cycle and NSSR
 
 - Run: create token keys and private token objects, power-cycle the device
-  (and separately reset it with NSSR), log in, use the keys, read the
-  objects, create a private object. Then, with two processes logged in,
-  reset with NSSR and let one of them use a key first; then again, but let a
-  new process log in first. Last, move every file of the resiliency
-  directory aside, reset with NSSR and log in; then move all of them back,
-  never single files, and log in again.
+  (and separately reset it with NSSR, which is expected to reset the partition
+  as a live migration does), log in, use the keys, read the objects, create a
+  private object. Then, with two processes logged in, reset with NSSR and let
+  one of them use a key first; then again, but let a new process log in first.
+  Last, move every file of the resiliency directory aside, reset with NSSR and
+  log in; then move all of them back, never single files, and log in again.
 - Expect: the first login after either provisions the partition with the
   material in the resiliency directory (the stored backup masking key, the
   masked owner backup key after a reset, the same endorsement key), and the
@@ -177,13 +177,16 @@ and the result of the last hardware run.
   arbitrary PIN; try wrong PINs repeatedly; check the device node's
   permissions; reset the partition and log in from a new process with
   another PIN; then reset it while a process is logged in and let that
-  process use a key first.
+  process use a key first. Last, change the PIN the way the README's
+  Unsupported PIN operations describes: stop every process, power-cycle,
+  and log in first with a new PIN.
 - Expect: the first `C_Login` sets the credential, so the device node's
   permissions and the resiliency directory's are the trust boundary. After
   the reset the new process's login succeeds with its PIN, the old keys work
   under it, and the old PIN is refused; a logged-in process restores with its
-  own verified PIN instead. Record whether the device limits failed attempts
-  (the simulator does not).
+  own verified PIN instead. After the power cycle the token's keys work
+  under the new PIN, and the old PIN is refused. Record whether the device
+  limits failed attempts (the simulator does not).
 - Cases: `reset.the_first_login_after_a_reset_sets_the_credential`,
   `reset.a_refused_pin_is_not_kept_for_the_restore` (emulator only).
 - Result: not run yet.
