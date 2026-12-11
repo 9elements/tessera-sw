@@ -7,9 +7,12 @@
 /// does to the device, is invisible to PKCS#11 callers: the SDK restores the
 /// partition with the material C_Login stored (material_tests.cpp), in the
 /// process whose call meets the reset or in the next one that logs in, and
-/// the token keys work on, giving the same ciphertext. One order is a known
-/// limit: when a process that was not logged in provisions the reset
-/// partition first, the SDK does not advance its restore epoch, and the
+/// the token keys work on, giving the same ciphertext. Sessions, the login,
+/// object handles and operations in progress stay; a recovery that fails
+/// keeps them too, and a key operation then returns CKR_USER_NOT_LOGGED_IN
+/// (-29; the status map's rows are in tests/aes_template_test.c). One order
+/// is a known limit: when a process that was not logged in
+/// provisions the reset partition first, the SDK does not advance its restore epoch, and the
 /// processes logged in before must log in again. A login after a reset
 /// without the stored masked owner backup key is refused and leaves no new
 /// endorsement key behind. The reset comes
@@ -18,24 +21,45 @@
 /// the device the rest of the suite shares; the work runs as reset_child.* in
 /// processes of their own.
 
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
+#include <sys/stat.h>
+#include <utility>
 #include <vector>
 
 #include "tsra_pkcs11_resiliency.h"
 #include "utils/aes_helpers.hpp"
 #include "utils/deadline.hpp"
+#include "utils/ec_helpers.hpp"
+#include "utils/host_crypto.hpp"
 #include "utils/module.hpp"
 #include "utils/private_device.hpp"
 #include "utils/reset.hpp"
 #include "utils/subprocess.hpp"
+#include "utils/surviving_key.hpp"
+#include "utils/unwrap_helpers.hpp"
 
 namespace
 {
+
+/// The token keys of the AES families a child makes before its reset.
+constexpr std::array<std::pair<CK_MECHANISM_TYPE, const char *>, 3> kFamilies = { {
+    { CKM_AES_CBC, "reset-cbc" },
+    { CKM_AES_GCM, "reset-gcm" },
+    { CKM_AES_XTS, "reset-xts" },
+} };
+
+/// The AES-256 key the host wraps for the partition's unwrapping key, and the
+/// value of its bytes: any fixed one.
+constexpr size_t kAesKeyBytes = 32;
+constexpr CK_BYTE kWrappedKeyFill = 0x42;
 
 /// A recovery that fails has gone through the SDK's retries: five backoffs
 /// from 400 ms (api/lib/src/resiliency.rs), so well over this, with no upper
@@ -302,4 +326,245 @@ TEST_F(reset, a_login_after_a_reset_with_an_emptied_dir_is_function_failed_and_l
     EXPECT_EQ(std::to_string(CKR_OK), after.values["login"])
         << "with the directory back the login restores the partition";
     EXPECT_EQ(c0, after.values["c"]) << "and the token key is the same key";
+}
+
+TEST_F(reset_child, every_key_family_gives_c0_again_after_a_reset)
+{
+    SUBPROCESS_ONLY();
+    ASSERT_CKR_OK(login_user(s_));
+    std::vector<std::unique_ptr<SurvivingKey>> keys;
+    for (auto [mech, label] : kFamilies)
+    {
+        CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
+        ASSERT_CKR_OK(gen_family_key(s_, mech, CK_TRUE, CK_TRUE, label, &key));
+        keys.push_back(std::make_unique<SurvivingKey>(s_, key, mech));
+    }
+    CK_OBJECT_HANDLE ec_pub = CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE ec_prv = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(gen_p256(s_, &ec_pub, &ec_prv));
+    keys.push_back(std::make_unique<SurvivingKey>(s_, ec_prv, "P-256", ec_point(s_, ec_pub)));
+    for (auto &k : keys)
+    {
+        ASSERT_NO_FATAL_FAILURE(k->record());
+    }
+    // The partition's unwrapping key comes back from the stored masked
+    // unwrapping key: a blob wrapped for it before the reset unwraps after it.
+    CK_OBJECT_HANDLE wrap_pub = CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE wrap_prv = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(gen_unwrapping_pair(s_, &wrap_pub, &wrap_prv));
+    std::vector<CK_BYTE> n;
+    std::vector<CK_BYTE> e;
+    ASSERT_CKR_OK(get_bytes(s_, wrap_pub, CKA_MODULUS, n));
+    ASSERT_CKR_OK(get_bytes(s_, wrap_pub, CKA_PUBLIC_EXPONENT, e));
+    host::Pkey host_pub = host::rsa_public(n, e);
+    const host::Bytes aes_key(kAesKeyBytes, kWrappedKeyFill);
+    RsaAesMechanism wrap;
+    host::Bytes blob = rsa_aes_blob(host_pub.get(), "SHA256", aes_key, CKM_AES_CBC);
+
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    for (auto &k : keys)
+    {
+        ASSERT_NO_FATAL_FAILURE(k->check("a reset"));
+    }
+    CK_OBJECT_HANDLE unwrapped = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(unwrap_key(s_, wrap_prv, &wrap.mech, blob, CKM_AES_CBC, &unwrapped))
+        << "the unwrapping key works after the reset";
+    CK_BYTE iv[kAesBlock] = { 0 };
+    CK_MECHANISM cbc = { CKM_AES_CBC, iv, sizeof(iv) };
+    std::vector<CK_BYTE> c;
+    ASSERT_CKR_OK(crypt_oneshot(s_, true, &cbc, unwrapped, pattern(kAesBlock), c));
+    host::Bytes want =
+        host::aes_cbc_encrypt(aes_key, host::Bytes(iv, iv + kAesBlock), pattern(kAesBlock), false);
+    EXPECT_EQ(want, host::Bytes(c.begin(), c.end())) << "and unwraps the key the host wrapped";
+}
+
+TEST_F(reset_child, a_private_token_object_reads_back_after_a_reset)
+{
+    SUBPROCESS_ONLY();
+    ASSERT_CKR_OK(login_user(s_));
+    CK_OBJECT_CLASS cls = CKO_DATA;
+    CK_BBOOL yes = CK_TRUE;
+    const std::string value = "sealed through the device";
+    CK_ATTRIBUTE tmpl[] = {
+        { CKA_CLASS, &cls, sizeof(cls) },
+        { CKA_TOKEN, &yes, sizeof(yes) },
+        { CKA_PRIVATE, &yes, sizeof(yes) },
+        { CKA_VALUE, const_cast<char *>(value.data()), static_cast<CK_ULONG>(value.size()) },
+    };
+    CK_OBJECT_HANDLE obj = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(p11()->C_CreateObject(s_, tmpl, 4, &obj));
+
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    std::vector<CK_BYTE> read;
+    ASSERT_CKR_OK(get_bytes(s_, obj, CKA_VALUE, read))
+        << "the record key unmasks again after the reset";
+    EXPECT_EQ(value, std::string(read.begin(), read.end()));
+}
+
+TEST_F(reset_child, sessions_and_login_survive_a_reset)
+{
+    SUBPROCESS_ONLY();
+    CK_SESSION_HANDLE ro = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(p11()->C_OpenSession(kSlot, CKF_SERIAL_SESSION, nullptr, nullptr, &ro));
+    ASSERT_CKR_OK(login_user(s_));
+    CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(gen_family_key(s_, CKM_AES_CBC, CK_FALSE, CK_TRUE, "reset-session", &key));
+    SurvivingKey k(s_, key, CKM_AES_CBC);
+    ASSERT_NO_FATAL_FAILURE(k.record());
+
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    ASSERT_NO_FATAL_FAILURE(k.check("a reset")) << "the session key, by its old handle";
+    for (auto [s, want] :
+         { std::pair{ s_, CKS_RW_USER_FUNCTIONS }, std::pair{ ro, CKS_RO_USER_FUNCTIONS } })
+    {
+        CK_SESSION_INFO info{};
+        ASSERT_CKR_OK(p11()->C_GetSessionInfo(s, &info));
+        EXPECT_EQ(static_cast<CK_STATE>(want), info.state) << "the login stays on every session";
+    }
+    k.rebind(ro, key);
+    ASSERT_NO_FATAL_FAILURE(k.check("a reset, through the other session"));
+    ASSERT_CKR_OK(p11()->C_CloseSession(ro));
+}
+
+TEST_F(reset_child, a_multipart_operation_survives_a_reset)
+{
+    SUBPROCESS_ONLY();
+    ASSERT_CKR_OK(login_user(s_));
+    CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(gen_family_key(s_, CKM_AES_CBC, CK_FALSE, CK_TRUE, "reset-stream", &key));
+    CK_BYTE iv[kAesBlock] = { 0 };
+    CK_MECHANISM cbc = { CKM_AES_CBC_PAD, iv, sizeof(iv) };
+    const std::vector<CK_BYTE> in = pattern(3 * kAesBlock);
+    std::vector<CK_BYTE> whole;
+    ASSERT_CKR_OK(crypt_oneshot(s_, true, &cbc, key, in, whole));
+
+    std::vector<CK_BYTE> out(whole.size() + kAesBlock);
+    CK_ULONG pos = 0;
+    CK_ULONG n = static_cast<CK_ULONG>(out.size());
+    ASSERT_CKR_OK(p11()->C_EncryptInit(s_, &cbc, key));
+    ASSERT_CKR_OK(
+        p11()->C_EncryptUpdate(s_, const_cast<CK_BYTE_PTR>(in.data()), kAesBlock, out.data(), &n)
+    );
+    pos += n;
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    n = static_cast<CK_ULONG>(out.size() - pos);
+    ASSERT_CKR_OK(p11()->C_EncryptUpdate(
+        s_,
+        const_cast<CK_BYTE_PTR>(in.data() + kAesBlock),
+        2 * kAesBlock,
+        out.data() + pos,
+        &n
+    )) << "the stream's device key is restored";
+    pos += n;
+    n = static_cast<CK_ULONG>(out.size() - pos);
+    ASSERT_CKR_OK(p11()->C_EncryptFinal(s_, out.data() + pos, &n));
+    out.resize(pos + n);
+    EXPECT_EQ(whole, out) << "the parts give the one-shot ciphertext";
+
+    // An ECDSA signature over parts the reset falls between, checked on the host.
+    CK_OBJECT_HANDLE pub = CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE prv = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(gen_p256(s_, &pub, &prv));
+    std::vector<CK_BYTE> point = ec_point(s_, pub);
+    ASSERT_FALSE(point.empty());
+    CK_MECHANISM ecdsa = { CKM_ECDSA_SHA256, nullptr, 0 };
+    ASSERT_CKR_OK(p11()->C_SignInit(s_, &ecdsa, prv));
+    ASSERT_CKR_OK(p11()->C_SignUpdate(s_, const_cast<CK_BYTE_PTR>(in.data()), kAesBlock));
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    ASSERT_CKR_OK(
+        p11()->C_SignUpdate(s_, const_cast<CK_BYTE_PTR>(in.data() + kAesBlock), 2 * kAesBlock)
+    );
+    CK_ULONG sig_len = 0;
+    ASSERT_CKR_OK(p11()->C_SignFinal(s_, nullptr, &sig_len));
+    std::vector<CK_BYTE> sig(sig_len);
+    ASSERT_CKR_OK(p11()->C_SignFinal(s_, sig.data(), &sig_len));
+    sig.resize(sig_len);
+    host::Pkey host_pub = host::ec_public("P-256", point);
+    EXPECT_TRUE(host::ecdsa_verify(host_pub.get(), "SHA256", in, sig))
+        << "the signature over every part verifies";
+}
+
+TEST_F(reset_child, logout_and_login_work_after_a_reset)
+{
+    SUBPROCESS_ONLY();
+    ASSERT_CKR_OK(login_user(s_));
+    std::string c0;
+    ASSERT_NO_FATAL_FAILURE(make_shared_key(s_, c0));
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    ASSERT_CKR_OK(p11()->C_Logout(s_));
+    ASSERT_CKR_OK(login_user(s_)) << "a new login on the restored partition";
+    std::string c1;
+    ASSERT_NO_FATAL_FAILURE(shared_key_ciphertext(s_, c1));
+    EXPECT_EQ(c0, c1);
+}
+
+TEST_F(reset_child, a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays)
+{
+    SUBPROCESS_ONLY();
+    ASSERT_CKR_OK(login_user(s_));
+    CK_OBJECT_HANDLE key = CK_INVALID_HANDLE;
+    ASSERT_CKR_OK(gen_family_key(s_, CKM_AES_CBC, CK_FALSE, CK_TRUE, "reset-session", &key));
+    SurvivingKey k(s_, key, CKM_AES_CBC);
+    ASSERT_NO_FATAL_FAILURE(k.record());
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    ASSERT_NO_FATAL_FAILURE(k.check("a reset with the material in place"));
+
+    // The SDK reads the stored backup masking key before it sends anything to
+    // the device, so a directory in its place fails every restore and clears
+    // nothing.
+    const std::string dir = std::getenv("TSRA_PKCS11_RESILIENCY_DIR");
+    const std::string bmk = dir + "/tsra_bmk";
+    ASSERT_EQ(0, std::rename(bmk.c_str(), (bmk + ".saved").c_str()));
+    ASSERT_EQ(0, mkdir(bmk.c_str(), 0700));
+    ASSERT_NO_FATAL_FAILURE(reset_partition());
+    auto start = std::chrono::steady_clock::now();
+    CK_BYTE iv[kAesBlock] = { 0 };
+    CK_MECHANISM cbc = { CKM_AES_CBC, iv, sizeof(iv) };
+    std::vector<CK_BYTE> c;
+    EXPECT_CKR(CKR_USER_NOT_LOGGED_IN, crypt_oneshot(s_, true, &cbc, key, pattern(kAesBlock), c))
+        << "the SDK could not renegotiate the device session (-29)";
+    EXPECT_GE(std::chrono::steady_clock::now() - start, kRetriesAtLeast)
+        << "after the SDK's retries";
+    CK_SESSION_INFO info{};
+    ASSERT_CKR_OK(p11()->C_GetSessionInfo(s_, &info));
+    EXPECT_EQ(static_cast<CK_STATE>(CKS_RW_USER_FUNCTIONS), info.state)
+        << "the session and the login stay";
+
+    ASSERT_EQ(0, rmdir(bmk.c_str()));
+    ASSERT_EQ(0, std::rename((bmk + ".saved").c_str(), bmk.c_str()));
+    ASSERT_NO_FATAL_FAILURE(k.check("the material came back")) << "the caller retries";
+}
+
+TEST_F(reset, every_key_family_gives_c0_again_after_a_reset)
+{
+    RUN_ON_PRIVATE_DEVICE("reset_child.every_key_family_gives_c0_again_after_a_reset");
+}
+
+TEST_F(reset, a_private_token_object_reads_back_after_a_reset)
+{
+    RUN_ON_PRIVATE_DEVICE("reset_child.a_private_token_object_reads_back_after_a_reset");
+}
+
+TEST_F(reset, sessions_and_login_survive_a_reset)
+{
+    RUN_ON_PRIVATE_DEVICE("reset_child.sessions_and_login_survive_a_reset");
+}
+
+TEST_F(reset, a_multipart_operation_survives_a_reset)
+{
+    RUN_ON_PRIVATE_DEVICE("reset_child.a_multipart_operation_survives_a_reset");
+}
+
+TEST_F(reset, logout_and_login_work_after_a_reset)
+{
+    RUN_ON_PRIVATE_DEVICE("reset_child.logout_and_login_work_after_a_reset");
+}
+
+TEST_F(reset, a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays)
+{
+    RUN_ON_PRIVATE_DEVICE(
+        "reset_child.a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays",
+        {},
+        kRecoveryDeadline
+    );
 }

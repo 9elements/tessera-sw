@@ -144,13 +144,27 @@ and the result of the last hardware run.
   keeps its session. When a new process logs in first, the processes logged
   in before fail their next key call after about 13 s with
   `CKR_USER_NOT_LOGGED_IN` and work again after `C_Logout` and `C_Login`,
-  until the SDK advances its restore epoch for that provisioning itself.
-- Cases: `reset.a_new_process_logs_in_after_a_reset`,
+  until the SDK advances its restore epoch for that provisioning itself. A
+  process that holds sessions through an NSSR keeps them otherwise: its next
+  call works after a delay, and a call whose recovery fails returns
+  `CKR_USER_NOT_LOGGED_IN` (a key operation) or `CKR_DEVICE_ERROR` with the
+  session and the login kept. Record how long
+  the first call after the reset takes. Watch for a first `C_Login` in a new
+  process that fails with `CKR_DEVICE_ERROR` while other processes reopen
+  their device sessions after the reset (a nonce mismatch, -24, at the
+  login's first session open, which the SDK does not retry), and record
+  whether a second `C_Login` succeeds.
+- Cases (the simulator's reset, emulator only):
+  `reset.every_key_family_gives_c0_again_after_a_reset`,
+  `reset.a_private_token_object_reads_back_after_a_reset`,
+  `reset.sessions_and_login_survive_a_reset`,
+  `reset.a_multipart_operation_survives_a_reset`,
+  `reset.a_new_process_logs_in_after_a_reset`,
   `reset.the_logged_in_process_restores_and_a_new_one_follows`,
   `reset.older_logins_end_when_a_new_process_provisions_first_today`,
   `reset.a_login_after_a_reset_without_the_masked_key_is_function_failed`,
-  `reset.a_login_after_a_reset_with_an_emptied_dir_is_function_failed_and_leaves_no_key`
-  (the simulator's reset, emulator only).
+  `reset.a_login_after_a_reset_with_an_emptied_dir_is_function_failed_and_leaves_no_key`,
+  `reset.a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays`.
 - Result: not run yet.
 
 ### H-f First login wins
@@ -273,8 +287,8 @@ and the result of the last hardware run.
 - Expect: the same modulus every time and in every process: the HSP keeps the
   key and re-imports it after a partition erase. While it is still staging
   the key the device answers "pending key generation"; the SDK retries with a
-  backoff of about 12 s in all, then the call fails with
-  `CKR_FUNCTION_FAILED`. Record how long the first call takes. A token pair
+  backoff of about 13 s in all, then the call fails with
+  `CKR_DEVICE_ERROR`. Record how long the first call takes. A token pair
   from before the event still unwraps.
 - Cases: `unwrapping_pair.*`, `unwrapping_pair_persist.token_pair_survives_finalize_initialize`;
   `unwrapping_pair_persist.another_partitions_private_key_stays_hidden` is

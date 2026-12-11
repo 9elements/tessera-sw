@@ -583,6 +583,34 @@ What a token key survives:
   provisions the partition with; hardware checklist item H-e. The simulator
   keeps nothing over a restart.
 
+A reset or a live migration is meant to be invisible to the PKCS#11 caller:
+sessions, the login, object handles and operations in progress (a multi-part
+cipher or signature included) stay, and the next device call works with the
+same keys, except in the order above, where a process that was not logged in
+provisions the partition first. The simulator's reset (`tsra_part_reset`, the
+`reset.*` cases) shows this; on hardware it is still open (checklist item
+H-e). The SDK retries a device call that meets the reset and restores the
+partition in between, which delays that call (a restore takes well below a
+second on the simulator). When the restore keeps failing, the SDK gives up after
+five retries with a backoff from 400 ms, about 13 s in all. A key operation
+then returns `CKR_USER_NOT_LOGGED_IN`, as its device session could not be
+renegotiated (-29), and other calls return `CKR_DEVICE_ERROR`; either way the
+session and the login stay, and the caller retries the call later. The call
+holds the module lock all the while, so the process's other threads and a
+`fork()` wait for it, up to about 13 s. A key whose masked blob no longer
+unmasks, because the partition was provisioned with other material, is
+`CKR_KEY_HANDLE_INVALID` as before. A device session closed under the module
+(-42, which no reset causes and the SDK does not retry) is
+`CKR_USER_NOT_LOGGED_IN` too: log in again.
+
+The first `C_Login` after `C_Initialize` opens its first device session
+before the SDK's recovery is registered, so the SDK does not retry that
+session open. When other processes reopen their device sessions at the same
+moment, after a reset, the device is expected to answer it with a nonce
+mismatch (-24), as the simulator answers two session opens at once: the
+login then fails with `CKR_DEVICE_ERROR`, and a second `C_Login` is expected
+to succeed. Hardware checklist item H-e.
+
 ## Private objects at rest
 
 The file store keeps public token objects in clear and seals every private

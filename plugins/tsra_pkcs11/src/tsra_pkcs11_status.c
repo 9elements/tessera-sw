@@ -49,7 +49,6 @@ CK_RV tsra_pkcs11_ckr_from_tsra_hint(int status, CK_RV invalid_handle)
     case -19: /* INVALID_TWEAK */
         return CKR_MECHANISM_PARAM_INVALID;
     case -20: /* NOT_FOUND */
-    case -31: /* KEY_NOT_FOUND */
         return CKR_OBJECT_HANDLE_INVALID;
     case -23: /* CREDENTIALS_NOT_ESTABLISHED */
     case -25: /* PARTITION_NOT_PROVISIONED */
@@ -66,11 +65,22 @@ CK_RV tsra_pkcs11_ckr_from_tsra_hint(int status, CK_RV invalid_handle)
                * first login, for which the SDK advances no restore epoch, and
                * only C_Logout and C_Login bring a session back. */
         return CKR_USER_NOT_LOGGED_IN;
-    case -30: /* PENDING_KEY_GENERATION — transient: the device is still
-               * regenerating internal keys after a resiliency event. The spec
-               * documents CKR_FUNCTION_FAILED as possibly-retryable, which is
-               * exactly this. */
-        return CKR_FUNCTION_FAILED;
+    case -21: /* IO_ABORTED */
+    case -22: /* IO_ABORT_IN_PROGRESS */
+    case -24: /* NONCE_MISMATCH */
+    case -30: /* PENDING_KEY_GENERATION */
+    case -31: /* KEY_NOT_FOUND */
+        /*
+         * What a reset, a live migration or a firmware recovery leaves
+         * behind. With the recovery callbacks C_Login registers, the SDK
+         * retries these where they occur (session open, key operations) and
+         * restores the partition in between, five times with a backoff from
+         * 400 ms (api/lib/src/resiliency.rs, about 13 s in all). One that
+         * reaches the module is a recovery that failed for good: a device
+         * failure. Sessions, the login and the objects stay, and the caller
+         * may retry the call.
+         */
+        return CKR_DEVICE_ERROR;
     case -34: /* VAULT_APP_LIMIT_REACHED */
         return CKR_PIN_LOCKED;
     case -35: /* RETRY_EXHAUSTED */
@@ -84,8 +94,9 @@ CK_RV tsra_pkcs11_ckr_from_tsra_hint(int status, CK_RV invalid_handle)
     case -40: /* INVALID_CONTEXT_STATE — a streaming crypto context was driven
                * out of order. */
         return CKR_OPERATION_NOT_INITIALIZED;
-    case -42: /* INVALID_SESSION: the device session behind the login is gone,
-               * and recovery is C_Logout then C_Login, as for -29. */
+    case -42: /* INVALID_SESSION: the device session behind the login was
+               * closed under the module, which no reset does and the SDK does
+               * not retry; a new login opens one, as for -29. */
         return CKR_USER_NOT_LOGGED_IN;
     case -45: /* UNSUPPORTED_KEY_OPERATION */
         return CKR_KEY_FUNCTION_NOT_PERMITTED;
