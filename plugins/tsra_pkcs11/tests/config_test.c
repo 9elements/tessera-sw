@@ -14,8 +14,8 @@
  * and a load without either fails. Covers the store directory failing closed
  * (empty, relative, "..", overlong) while an unset variable takes the default,
  * the resiliency directory (the provider's default, the same path rules,
- * refused at or inside the store directory however spelt, a sibling and a
- * parent taken), the "file:" prefix, the boolean switches, the credentials
+ * refused at or inside the store directory however spelt or reached through
+ * a link, a sibling and a parent taken), the "file:" prefix, the boolean switches, the credentials
  * (malformed fails closed), the PIN normalisation, the owner backup key file
  * named at load and read later, and the wipe.
  */
@@ -459,6 +459,67 @@ static void test_obk(const char *root)
     tsra_pkcs11_config_clear(&cfg);
 }
 
+/* The same rule through links: under `root`, "store" is the store directory
+ * and "alias" a link to it, "elsewhere" a directory of its own and "away" a
+ * link to that. */
+static void test_resiliency_dir_links(const char *root)
+{
+    printf("== resiliency directory behind a link ==\n");
+    char store[512];
+    char alias[512];
+    char elsewhere[512];
+    char away[512];
+    snprintf(store, sizeof(store), "%s/store", root);
+    snprintf(alias, sizeof(alias), "%s/alias", root);
+    snprintf(elsewhere, sizeof(elsewhere), "%s/elsewhere", root);
+    snprintf(away, sizeof(away), "%s/away", root);
+    CHECK(
+        (mkdir(store, 0700) == 0) && (mkdir(elsewhere, 0700) == 0) &&
+            (symlink(store, alias) == 0) && (symlink(elsewhere, away) == 0),
+        "set-up: a store directory, a link to it, another directory and a link to that"
+    );
+    tsra_pkcs11_config cfg;
+    static const struct
+    {
+        const char *res;   /* below root */
+        const char *store; /* below root */
+        const char *name;
+    } refused[] = {
+        { "alias", "store", "the store directory through a link" },
+        { "alias/slot-0", "store", "the store's slot directory through a link" },
+        { "alias/new/deeper", "store", "below the store through a link, not created yet" },
+        { "store/res", "alias", "inside the store, which is named through a link" },
+    };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++)
+    {
+        char res_dir[640];
+        char store_dir[640];
+        char msg[96];
+        snprintf(res_dir, sizeof(res_dir), "%s/%s", root, refused[i].res);
+        snprintf(store_dir, sizeof(store_dir), "%s/%s", root, refused[i].store);
+        snprintf(msg, sizeof(msg), "%s -> CKR_GENERAL_ERROR", refused[i].name);
+        CHECK(load_with_dirs(res_dir, store_dir, &cfg) == CKR_GENERAL_ERROR, msg);
+    }
+    char res_dir[640];
+    snprintf(res_dir, sizeof(res_dir), "%s/res", root);
+    CHECK(
+        load_with_dirs(res_dir, store, &cfg) == CKR_OK,
+        "a directory not created yet beside it is accepted"
+    );
+    snprintf(res_dir, sizeof(res_dir), "%s/slot-0", away);
+    CHECK(
+        load_with_dirs(res_dir, store, &cfg) == CKR_OK,
+        "a link that leads elsewhere is accepted"
+    );
+    unsetenv(TSRA_PKCS11_ENV_RESILIENCY_DIR);
+    unsetenv(TSRA_PKCS11_ENV_STORE_DIR);
+    tsra_pkcs11_config_clear(&cfg);
+    unlink(away);
+    unlink(alias);
+    rmdir(elsewhere);
+    rmdir(store);
+}
+
 int main(void)
 {
     char root[] = "/tmp/tsra_pkcs11_config_test.XXXXXX";
@@ -473,6 +534,7 @@ int main(void)
     setenv(TSRA_PKCS11_ENV_OBK_PATH, P11_TEST_OBK_PATH, 1);
     test_store_dir();
     test_resiliency_dir();
+    test_resiliency_dir_links(root);
     test_switches();
     test_credentials();
     test_pin_normalise();

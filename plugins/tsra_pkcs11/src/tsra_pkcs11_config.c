@@ -5,6 +5,8 @@
 #include "tsra_pkcs11_store_io.h"
 #include "tsra_pkcs11_wipe.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +136,54 @@ static bool path_within(const char *outer, const char *inner)
         i = next_component(i + ilen, &ilen);
     }
     return true;
+}
+
+/* `path` with its longest existing prefix resolved by realpath(), so links in
+ * directories that exist are followed; the components the module has yet to
+ * create are kept as written. False when an existing prefix cannot be
+ * resolved for another reason than not existing, or the result does not fit. */
+static bool resolve_existing(const char *path, char *out, size_t outlen)
+{
+    char prefix[TSRA_PKCS11_PATH_LEN];
+    size_t len = strlen(path);
+    if (len >= sizeof(prefix))
+    {
+        return false;
+    }
+    memcpy(prefix, path, len + 1);
+    for (;;)
+    {
+        char real[PATH_MAX];
+        if (realpath(prefix, real) != NULL)
+        {
+            /* The rest starts with its "/", except after the root, whose
+             * resolved form "/" ends with one. */
+            int written = snprintf(out, outlen, "%s%s", real, path + strlen(prefix));
+            return (written >= 0) && ((size_t)written < outlen);
+        }
+        if ((errno != ENOENT) && (errno != ENOTDIR))
+        {
+            return false;
+        }
+        char *slash = strrchr(prefix, '/');
+        if (slash == NULL)
+        {
+            return false; /* not absolute; path_is_safe() refused it already */
+        }
+        slash[(slash == prefix) ? 1 : 0] = '\0'; /* "/srv" becomes "/" */
+    }
+}
+
+/* Whether `res` is `store` or lies below it, as written or once the links in
+ * the directories that exist are followed. When a path cannot be resolved,
+ * the comparison as written stands. */
+static bool dirs_overlap(const char *store, const char *res)
+{
+    char store_real[TSRA_PKCS11_PATH_LEN];
+    char res_real[TSRA_PKCS11_PATH_LEN];
+    return path_within(store, res) ||
+           (resolve_existing(store, store_real, sizeof(store_real)) &&
+            resolve_existing(res, res_real, sizeof(res_real)) && path_within(store_real, res_real));
 }
 
 /* Booleans are 1, 0, true or false in any case; anything else is refused, so a
@@ -392,8 +442,10 @@ CK_RV tsra_pkcs11_config_load(tsra_pkcs11_config *cfg)
      * the store can be one of the store's slot directories, so both would
      * flock one ".lock": a recovery inside a store call (a sealed record goes
      * through the device) then waits for the flock that call holds, and a
-     * second flock on a new descriptor waits for the first forever. */
-    if ((rv == CKR_OK) && path_within(cfg->store_dir, cfg->resiliency_dir))
+     * second flock on a new descriptor waits for the first forever. A link
+     * in either path can do the same, so the check also follows the links
+     * in the directories that already exist. */
+    if ((rv == CKR_OK) && dirs_overlap(cfg->store_dir, cfg->resiliency_dir))
     {
         snprintf(cfg->error, sizeof(cfg->error), "resiliency_dir: equal to or inside store_dir");
         rv = CKR_GENERAL_ERROR;
