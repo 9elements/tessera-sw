@@ -11,17 +11,10 @@
 # recovery cases in resiliency/, which fail on the emulator. The module
 # also needs a partition ID, an owner backup key file to provision the device
 # and a recovery directory of that device's own, as
-# plugins/tsra_pkcs11/tests/start_sock_server.sh sets up in CI:
+# plugins/tsra_pkcs11/tests/start_sock_server.sh sets up:
 #
 #   cargo build -p tsra_pkcs11
-#   cargo build -p ddi_sock_server
-#   target/debug/ddi_sock_server tcp://127.0.0.1:23456 &
-#   export TSRA_DDI_ARGS="transport=sock;sock=tcp://127.0.0.1:23456"
-#   export TSRA_TEST_ARGS="$TSRA_DDI_ARGS;server_bin=$PWD/target/debug/ddi_sock_server"
-#   export TSRA_PKCS11_ID=01010101010101010101010101010101
-#   (umask 077; head -c 48 /dev/urandom > target/owner-backup-key.bin)
-#   export TSRA_PKCS11_OBK_PATH="$PWD/target/owner-backup-key.bin"
-#   export TSRA_PKCS11_RESILIENCY_DIR="$(mktemp -d "$PWD/target/resiliency.XXXXXX")"
+#   eval "$(plugins/tsra_pkcs11/tests/start_sock_server.sh target)"
 #   cmake -S plugins/tsra_pkcs11/integration-tests/cpp -B target/pkcs11-cpp-tests
 #   cmake --build target/pkcs11-cpp-tests
 #   ctest --test-dir target/pkcs11-cpp-tests --output-on-failure --no-tests=error

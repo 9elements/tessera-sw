@@ -5,7 +5,10 @@
 ///
 /// The module under concurrent callers. Threads with a session each use one
 /// token key and one session key at once and get what one thread gets alone,
-/// and slot queries run while other threads open and close sessions. The concurrent cases show
+/// and slot queries run while other threads open and close sessions. Threads
+/// that call C_Initialize at once on the running module, with flags 0 and with
+/// CKF_OS_LOCKING_OK, each get CKR_CRYPTOKI_ALREADY_INITIALIZED and then the
+/// slot list and token info one thread gets alone. The concurrent cases show
 /// liveness and results, not the absence of data races, which only a ThreadSanitizer build could
 /// show.
 
@@ -197,5 +200,73 @@ TEST_F(threads, slot_queries_run_while_other_threads_open_and_close_sessions)
             opener_ok = (opener_rvs[t][i] == CKR_OK);
             EXPECT_CKR_OK(opener_rvs[t][i]) << "call " << i;
         }
+    }
+}
+
+TEST_F(threads, initialize_on_eight_threads_is_already_initialized_and_queries_agree)
+{
+    CK_ULONG count = 0;
+    ASSERT_CKR_OK(p11()->C_GetSlotList(CK_TRUE, nullptr, &count));
+    std::vector<CK_SLOT_ID> slots(count);
+    ASSERT_CKR_OK(p11()->C_GetSlotList(CK_TRUE, slots.data(), &count));
+    slots.resize(count);
+    ASSERT_FALSE(slots.empty());
+    CK_TOKEN_INFO alone = {};
+    ASSERT_CKR_OK(p11()->C_GetTokenInfo(kSlot, &alone)) << "one thread alone";
+
+    struct Answer
+    {
+        CK_RV init_flags_0 = CKR_GENERAL_ERROR;
+        CK_RV init_os_locking = CKR_GENERAL_ERROR;
+        CK_RV slot_list = CKR_GENERAL_ERROR;
+        std::vector<CK_SLOT_ID> slots;
+        CK_RV token_info = CKR_GENERAL_ERROR;
+        CK_TOKEN_INFO token = {};
+    };
+    std::vector<Answer> answers(kThreads);
+    run_threads(kThreads, [&](size_t t) {
+        Answer &a = answers[t];
+        // Arguments of its own, as each library in one process passes them.
+        CK_C_INITIALIZE_ARGS flags_0 = {};
+        CK_C_INITIALIZE_ARGS os_locking = {};
+        os_locking.flags = CKF_OS_LOCKING_OK;
+        a.init_flags_0 = p11()->C_Initialize(&flags_0);
+        a.init_os_locking = p11()->C_Initialize(&os_locking);
+        CK_ULONG n = 0;
+        a.slot_list = p11()->C_GetSlotList(CK_TRUE, nullptr, &n);
+        if (a.slot_list == CKR_OK)
+        {
+            a.slots.resize(n);
+            a.slot_list = p11()->C_GetSlotList(CK_TRUE, a.slots.data(), &n);
+            a.slots.resize(n);
+        }
+        a.token_info = p11()->C_GetTokenInfo(kSlot, &a.token);
+    });
+
+    auto text = [](const CK_UTF8CHAR *p, size_t n) {
+        return std::string(reinterpret_cast<const char *>(p), n);
+    };
+    for (size_t t = 0; t < kThreads; t++)
+    {
+        SCOPED_TRACE("thread " + std::to_string(t));
+        const Answer &a = answers[t];
+        EXPECT_CKR(CKR_CRYPTOKI_ALREADY_INITIALIZED, a.init_flags_0)
+            << "a second C_Initialize with flags 0 leaves the running module alone";
+        EXPECT_CKR(CKR_CRYPTOKI_ALREADY_INITIALIZED, a.init_os_locking)
+            << "a second C_Initialize with CKF_OS_LOCKING_OK leaves the running module alone";
+        EXPECT_CKR_OK(a.slot_list);
+        EXPECT_EQ(slots, a.slots) << "the slot list one thread gets alone";
+        EXPECT_CKR_OK(a.token_info);
+        EXPECT_EQ(
+            text(alone.label, sizeof(alone.label)),
+            text(a.token.label, sizeof(a.token.label))
+        ) << "the token one thread gets alone";
+        EXPECT_EQ(
+            text(alone.serialNumber, sizeof(alone.serialNumber)),
+            text(a.token.serialNumber, sizeof(a.token.serialNumber))
+        );
+        EXPECT_EQ(alone.flags, a.token.flags);
+        EXPECT_EQ(alone.ulSessionCount, a.token.ulSessionCount)
+            << "no thread opened or closed a session";
     }
 }

@@ -2,7 +2,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 #
-# Second conformance gate: pkcs11-check, pinned with every dependency by hash
+# Conformance gate: pkcs11-check, pinned with every dependency by hash
 # (requirements.txt), installed into a virtual environment as released and
 # run against the given module. See README.md alongside.
 #
@@ -32,12 +32,11 @@ esac
 [ "$MODE" = gate ] || shift
 MOD="${1:?usage: $0 [--pr|--full] <module.so> [work-dir]}"
 WORK="${2:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tsra-pkcs11-check}"
-PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
+NAME="pkcs11-check gate"
+# shellcheck source=SCRIPTDIR/../lib.sh
+source "$HERE/../lib.sh"
 INCLUDE="$HERE/include-list.txt"
 BASELINE="$HERE/baseline.txt"
-# The module's recovery directory belongs to the device under test; the
-# simulator scripts set it, and the default under /var/lib is never a test's.
-: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 # The include-list only grows: fewer names than this fails the gate. Raise the
 # floor when names are added; lowering it is a deliberate edit with a reason.
 # The tool runs as released, and the tests that take random data from the
@@ -53,14 +52,7 @@ PIP_WHEEL=pip-26.2-py3-none-any.whl
 PIP_URL=https://files.pythonhosted.org/packages/62/36/a3aed958d60531cb442b7ab4596cda7b3621cfb916f8ae1d6769795c7dc1/$PIP_WHEEL
 PIP_SHA256=931c303696af6fa3417112103b1cad26890e5a07eccb5b99783700e33f2b8aad
 
-fail()
-{
-    echo "pkcs11-check gate: $*" >&2
-    exit 1
-}
-
-[ -f "$MOD" ] || fail "module not found: $MOD"
-MOD="$(cd "$(dirname "$MOD")" && pwd)/$(basename "$MOD")"
+MOD="$(module_path "$MOD")"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' ||
     fail "pkcs11-check needs python3 3.12 or later ($(python3 --version 2>&1))"
 
@@ -71,12 +63,7 @@ mapfile -t NAMES < <(
     fail "include-list names ${#NAMES[@]} tests, fewer than its floor of $FLOOR: $INCLUDE"
 
 # --- 1. The pinned tool -----------------------------------------------------
-mkdir -p "$WORK"
-# The default lies in a shared temporary directory: use the work directory
-# only if it is ours and not a link, then keep it to ourselves.
-{ [ ! -L "$WORK" ] && [ -O "$WORK" ]; } || fail "$WORK is a link or another user's directory"
-chmod 700 "$WORK"
-WORK="$(cd "$WORK" && pwd)"
+WORK="$(own_work_dir "$WORK")"
 VENV="$WORK/venv"
 STAMP="$(sha256sum < "$HERE/requirements.txt" | cut -d' ' -f1)-$PIP_SHA256"
 if [ "$(cat "$VENV/.stamp" 2>/dev/null)" != "$STAMP" ]; then

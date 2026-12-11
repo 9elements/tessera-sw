@@ -28,11 +28,10 @@ umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOD="${1:?usage: $0 <module.so> [work-dir]}"
-# The module's recovery directory belongs to the device under test; the
-# simulator scripts set it, and the default under /var/lib is never a test's.
-: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 WORK="${2:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tsra-pkcs11-provider}"
-PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
+NAME="pkcs11-provider suite"
+# shellcheck source=SCRIPTDIR/../lib.sh
+source "$HERE/../lib.sh"
 PROV="${PKCS11_PROVIDER:-$(openssl version -m | sed -E 's/^MODULESDIR: "(.*)"$/\1/')/pkcs11.so}"
 # The release of the provider package; its tag v1.2.0 is commit c7a5c8b6.
 VERSION=1.2.0
@@ -40,23 +39,11 @@ TARBALL="pkcs11-provider-$VERSION.tar.xz"
 URL="https://github.com/latchset/pkcs11-provider/releases/download/v$VERSION/$TARBALL"
 SHA256=36a2f13859f3e2a9c74d1d4064f8d406689b0201e25968aba952010ed73bfec2
 
-fail()
-{
-    echo "pkcs11-provider suite: $*" >&2
-    exit 1
-}
-
-[ -f "$MOD" ] || fail "module not found: $MOD"
+MOD="$(module_path "$MOD")"
 [ -f "$PROV" ] || fail "no provider at $PROV"
-MOD="$(cd "$(dirname "$MOD")" && pwd)/$(basename "$MOD")"
 IMPORT="${TSRA_PKCS11_IMPORT:-$(dirname "$MOD")/tsra_pkcs11_import}"
 [ -x "$IMPORT" ] || fail "no import tool at $IMPORT (cargo build -p tsra_pkcs11 builds it)"
-mkdir -p "$WORK"
-# The default lies in a shared temporary directory: use the work directory
-# only if it is ours and not a link, then keep it to ourselves.
-{ [ ! -L "$WORK" ] && [ -O "$WORK" ]; } || fail "$WORK is a link or another user's directory"
-chmod 700 "$WORK"
-WORK="$(cd "$WORK" && pwd)"
+WORK="$(own_work_dir "$WORK")"
 
 echo "== the suite at $VERSION =="
 if ! echo "$SHA256  $WORK/$TARBALL" | sha256sum -c --status > /dev/null 2>&1; then

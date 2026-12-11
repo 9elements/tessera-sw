@@ -752,15 +752,10 @@ serve the same callers.
 # Against the simulator over the DDI socket transport (no physical device):
 cargo build -p tsra_pkcs11
 # -> target/debug/tsra_pkcs11.so and the import tool target/debug/tsra_pkcs11_import
-# Start the simulator and point the module at it before loading it:
-cargo run -p ddi_sock_server -- tcp://127.0.0.1:1234 &
-export TSRA_DDI_ARGS="transport=sock;sock=tcp://127.0.0.1:1234"
-# Explicit provisioning inputs for this local simulator:
-export TSRA_PKCS11_ID=01010101010101010101010101010101
-export TSRA_PKCS11_OBK_PATH="$(mktemp)"
-head -c 48 /dev/urandom > "$TSRA_PKCS11_OBK_PATH"
-# The recovery material of this simulator, never shared with another device:
-export TSRA_PKCS11_RESILIENCY_DIR="$(mktemp -d)"
+# Start a simulator and point the module at it before loading it: the script
+# exports TSRA_DDI_ARGS, provisioning inputs for this simulator and its own
+# recovery directory, never shared with another device:
+eval "$(plugins/tsra_pkcs11/tests/start_sock_server.sh target)"
 
 # Standalone (no device linked) framework smoke build:
 gcc -shared -fPIC -Iinclude/pkcs11-v3.1 src/*.c -o tsra_pkcs11.so -lpthread
@@ -1099,121 +1094,57 @@ with `modutil -add tsra -libfile /path/to/tsra_pkcs11.so`.
 
 ## Testing
 
-`tests/run_validation.sh` builds the module and drives it with OpenSC
-`pkcs11-tool` (interactive smoke). Pure host logic has device-free unit tests
-that link the translation unit directly: `tests/digest_kat_test.c` (NIST
-vectors), the object-store harnesses, and `tests/aes_template_test.c` (the
-complete CK_RV matrix of the keygen template validation and defaults, the
-key-family choice and cipher mechanism policy, CK_GCM_PARAMS decoding, the
-GCM/XTS output-length plan and the status maps; built with UBSan, so the
-misaligned templates and parameter blocks it feeds the decoders are real
-checks), `tests/attr_types_test.c` (the attribute type table and ceilings:
-every `CK_BBOOL` and `CK_ULONG` attribute at the lengths callers get wrong),
-`tests/attr_policy_test.c` (every `C_CreateObject` and `C_SetAttributeValue`
-verdict, per object class), `tests/ec_template_test.c` (the EC key-pair
-template verdicts, the curve and point encodings, the raw ECDSA lengths and
-the sign mechanism table), `tests/mech_table_test.c` (the mechanism table
-against the dispatch arms, in both directions), `tests/unwrap_params_test.c`
-(the `CKM_RSA_AES_KEY_WRAP` parameters, the unwrap and key pair templates, the
-blob lengths and the public key decoding, and for private keys the length
-window of each size and curve at its edges, every template verdict and both
-stored templates), `tests/rsa_params_test.c` (the PSS and OAEP parameters
-over every hash and MGF, the PSS salt limit and the longest OAEP message),
-`tests/derive_params_test.c` (the
-ECDH and HKDF parameters, the peer point and the SubjectPublicKeyInfo built
-from it, the base key policy and every derived-key template verdict),
-`tests/wipe_test.c` (the wipe and the constant-time compare of HMAC tags),
-`tests/config_test.c` (the
-environment configuration, the PIN rules and the owner backup key, built as a
-hardware build), `tests/config_file_test.c` (the configuration file
-parser) and `tests/resiliency_test.c` (the SDK's recovery callbacks over the
-resiliency directory: the two-call reads, a refused file or a vanished
-directory never reported as missing, the lock across processes and the
-masked owner backup key; built against the committed SDK header
-`api/native/include/tsra_api.h`). `integration-tests/cpp/` is the functional
-suite
-(GoogleTest, same shape as the OpenSSL provider's): it `dlopen`s the built
-module and drives the real Cryptoki ABI: the exact return codes of the
-library, slot, session, object and digest calls before `C_Initialize`, with
-missing pointers and with unknown slots, sessions and objects, keygen
-including the GCM/XTS key
-families, one-shot CBC, GCM and XTS round trips, EC key pairs on every curve
-and ECDSA with every mechanism, each signature verified by the host oracle,
-RSA and EC private keys of every size and curve unwrapped from host keys with
-their companion public keys, RSA signatures (PKCS#1 v1.5 bit-exact against the
-host and the NIST vectors, PSS both ways with salts of 0, 1 and the longest
-the key allows) and OAEP
-both ways with and without a label,
-the two-call sizing discipline, the operation state machine and init
-precedence, an init path for every advertised mechanism, attribute changes
-and object sizes, the object policy and attribute typing, key survival
-across every event that ends the device session, the unwrapping key pair and
-`C_UnwrapKey`, known-answer tests on keys unwrapped from published vectors
-(NIST CAVP AES-CBC and AES-XTS; the Project Wycheproof AES-CBC-PKCS#7,
-AES-GCM and AES key wrap sets, invalid vectors included; the Wycheproof
-RSA-OAEP decryption sets with SHA-256, SHA-384 or SHA-512 and MGF1 of the
-same hash, whose keys reach the token by unwrap; its PSS and signature
-verification sets carry public keys only, which the token cannot import, and
-its PKCS#1 v1.5 signing sets are not used), `C_DeriveKey` from
-a token EC key and a host peer through ECDH and HKDF into AES-CBC keys,
-recomputed by the host oracle (with the HKDF input in the device's byte
-order), and into HMAC keys (their type, length and existence), with the
-Wycheproof ECDH points the token must refuse and every valid Wycheproof ECDH
-vector on a base key unwrapped from its private scalar, HMAC tags under keys
-derived from the NIST ECDH vectors, bit-exact against the host for every
-hash, one-shot and in parts, with the 1024-byte limit and the refusals of a
-verification, what `C_Logout`
-does to session objects, private token objects sealed at rest, the
-configuration at `C_Initialize`, the interface list, the login rules (each
-login case in a process of its own, because the first login of a process
-provisions the emulated partition with its PIN), the recovery material,
-partition resets and the faults around them (`resiliency/`: resets under load
-from two processes, killed processes, file writes the host refuses and an
-unreadable resiliency directory, each case on a simulator of its own). So
-it needs the emulator or hardware build (see the CMakeLists.txt header for
-the build/run recipe; `TSRA_PKCS11_MODULE` points it at a module,
-`TSRA_PKCS11_TEST_PIN` overrides the test PIN, and
-`TSRA_PKCS11_RESILIENCY_DIR`, the device's recovery directory, is required).
-On the emulator the cases in `resiliency/` fail, rather than skip, when
-`TSRA_TEST_ARGS` names no `server_bin` to start their simulators from.
-`tests/RECOVERY.md` lists the faults the suite makes, what the module does in
-each and what only hardware can show; `tests/recovery_report.sh` runs the
-cases it names and writes one run's results as a table.
-`tests/pkcs11-check/` is the conformance gate: it runs pkcs11-check, pinned
-with every dependency by hash and as released, and requires every test on
-its include-list to pass, which is how spec behaviour is kept from
-regressing (see the README there). The functional
-suite also links the host's OpenSSL as an oracle (`utils/host_crypto.hpp`:
-HMAC, HKDF, AES-CBC, AES key wrap, ECDSA verification, ECDH, RSA signatures and
-OAEP, and the `CKM_RSA_AES_KEY_WRAP` blob builder), checked against published
-vectors by `host_crypto_tests.cpp`; `integration-tests/cpp/vectors/` holds
-known answers that `tools/gen_vectors.py` takes from the NIST and BoringSSL
-vectors in `crates/crypto/src/testvectors/`. Wycheproof is not in the
-repository: the functional suite's CMake build fetches it at a pinned commit
-with a hash check and `tools/gen_wycheproof.py` converts the sets it uses in
-the build directory (`FETCHCONTENT_SOURCE_DIR_WYCHEPROOF` points it at a local
-copy). `tests/import_tool_test.sh` checks the import tool against the
-simulator: host keys of each kind imported and used on the token, and its
-refusals. The CI
-workflow (`.github/workflows/pkcs11.yml`) runs all of these on pull requests
-into main: the unit harnesses under UBSan and under ASan
-(`tests/build_units.sh`), the functional suite on the memory store, on the
-file store (`TSRA_PKCS11_PERSIST=1`) and against an ASan build of the module
-(the cases labelled `slow`, the reset storm and the failed recoveries, only in
-the last), a check that every case `tests/RECOVERY.md` names exists, 60 s of
-libFuzzer over the template decoders (`tests/template_fuzz.c`), the per-PR
-part of the pkcs11-check gate, the import tool's test and a pkcs11-tool fork
-smoke. A job of its own, in the Ubuntu 26.04 container, runs the interop
-checks: OpenSSL 3.5
-with pkcs11-provider in front of the module (digests, and nginx serving TLS
-1.3 with token keys), GnuTLS, NSS and p11-kit (`tests/interop/`),
-pkcs11-provider's own test suite (`tests/pkcs11-provider/`) and OpenSC
-p11test against a golden result (`tests/p11test/`).
-`.github/workflows/pkcs11-nightly.yml` adds the rest: the functional suite
-under ASan and UBSan on both stores (the slow cases on the memory store
-only), the full pkcs11-check run against its baseline, pkcs11-tool thread,
-fork and import-refusal smokes (`tests/nightly/`) and the recovery report,
-kept as an artifact, and runs the interop checks again.
-`tests/CONFORMANCE.md` summarises every external tool: its version, where it
-runs, its counts and what stays off. `tests/HARDWARE.md` lists what only a
-device can show, and how to run the same suites on one.
+Each layer checks what the one below it cannot. The unit harnesses hold the
+complete verdict matrices of the device-free logic. The functional suite
+drives the real Cryptoki ABI with one representative case per verdict and
+checks results with the host's OpenSSL, itself checked against published
+vectors. The third-party suites check conformance as their authors wrote
+them, the interop checks put the applications this README names in front
+of the token, and `tests/HARDWARE.md` lists what only a device can show.
+Every check that loads the module runs on the simulator (`ddi_sock_server`)
+with the same module build that drives hardware.
+
+`.github/workflows/pkcs11.yml` runs every check that fits the budget of a
+pull request, on Ubuntu 24.04 and 26.04, and in an `ubuntu:26.04` container
+the checks that need that release's packages. Every night
+`.github/workflows/pkcs11-nightly.yml` runs that workflow again from main
+and adds the checks that do not fit the budget. In the table, PR means per
+pull request on both releases, and again nightly; container means in the
+container job, per pull request and nightly (the job is called `interop`,
+whatever the layer of its checks); local means in `tests/run_validation.sh`.
+
+| Check | Layer | What it shows | Files | Runs | Details |
+|---|---|---|---|---|---|
+| Unit harnesses | unit | Every verdict of the device-free logic (templates, attributes, mechanisms, parameters, the object stores and their records, the configuration, the recovery callbacks) and the digest known answers, under UBSan and ASan | `tests/*_test.c`, `tests/build_units.sh` | PR, local | each harness's header |
+| Template fuzzer | unit | The template and parameter decoders survive any input, 60 s of libFuzzer under ASan and UBSan | `tests/template_fuzz.c` | PR | its header |
+| Functional suite | functional | 479 cases over the ABI: return codes and their order, every mechanism against the host oracle and NIST and Wycheproof vectors, object policy, sessions, login, fork and threads, key survival, resets and recovery | `integration-tests/cpp/` | PR: memory and file store, and an ASan module with the cases labelled `slow`; nightly: ASan and UBSan on both stores; local: memory and file store | `integration-tests/cpp/CMakeLists.txt`, each file's `@file` header |
+| Recovery catalogue | recovery | The faults the suite makes, the module's answer to each and what only hardware shows; every case it names exists | `tests/RECOVERY.md`, `tests/recovery_report.sh` | PR, local: `--check`; nightly: one run's report, as an artifact | `tests/RECOVERY.md` |
+| Line coverage | measure | Line coverage of `src/*.c` under the nightly functional runs, in the job summary and as an artifact | `tests/coverage_report.sh` | nightly | its header |
+| pkcs11-check | conformance | 496 listed tests per pull request; nightly the whole fast profile, where the 1059 listed tests pass and every other pass is in the baseline | `tests/pkcs11-check/` | PR, local: `--pr`; nightly: `--full` | its README, `tests/CONFORMANCE.md` |
+| pkcs11-provider's suite | conformance | 9 of the suite's 30 tests pass with the distribution's provider in front of the module, among them digests computed on the token | `tests/pkcs11-provider/` | container | `offlist.md` there, `tests/CONFORMANCE.md` |
+| OpenSC p11test | conformance | p11test's report on one key of each kind equals a reviewed golden file | `tests/p11test/` | container | `tests/CONFORMANCE.md` |
+| nginx | interop | TLS 1.3 through pkcs11-provider with a token EC key and an imported RSA key, each handshake signed on the token | `tests/interop/nginx.sh` | container | `tests/CONFORMANCE.md` |
+| GnuTLS, NSS, p11-kit | interop | Keys, certificates and a TLS 1.3 handshake with GnuTLS; the keys NSS asks for and its refused imports; the module registered through p11-kit | `tests/interop/consumers.sh` | container | `tests/CONFORMANCE.md` |
+| Import tool | interop | Host keys of every kind imported and used on the token, checked on the host, and the tool's refusals | `tests/import_tool_test.sh` | PR, local | `tests/CONFORMANCE.md` |
+| pkcs11-tool | interop | The pkcs11-tool commands this README gives behave as Deviations from PKCS#11 says | `tests/pkcs11_tool.sh` | PR, local | its header |
+| Standalone build | build | The module builds and loads without a device | `tests/run_validation.sh` | local | Build |
+| Hardware | hardware | What only a device can show, with the result expected | `tests/HARDWARE.md` | by hand | `tests/HARDWARE.md` |
+
+`tests/run_validation.sh` runs the local checks in one go; it builds the
+module, starts a simulator and needs OpenSC `pkcs11-tool` on `PATH`. A single
+check needs a simulator first: `tests/start_sock_server.sh` starts one and
+prints the variables that point the module at it, with the server's PID in
+`TSRA_SOCK_SERVER_PID`.
+
+```sh
+cargo build -p tsra_pkcs11
+eval "$(plugins/tsra_pkcs11/tests/start_sock_server.sh target)"
+plugins/tsra_pkcs11/tests/pkcs11_tool.sh target/debug/tsra_pkcs11.so
+```
+
+The container checks run as `tests/CONFORMANCE.md` shows under Reproducing a
+run. Every check that loads the module stops unless
+`TSRA_PKCS11_RESILIENCY_DIR` names the recovery directory of the device under
+test. `TSRA_PKCS11_MODULE` points the
+functional suite at a module, and `TSRA_PKCS11_TEST_PIN` overrides the test
+PIN 1234.

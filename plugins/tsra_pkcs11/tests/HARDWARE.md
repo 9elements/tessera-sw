@@ -226,8 +226,7 @@ and the result of the last hardware run.
   on an inherited session return `CKR_CRYPTOKI_NOT_INITIALIZED` and reach no
   device; its login opens a device session of its own.
 - Cases: `fork.*`, `fork_persist.child_uses_the_parents_token_key`,
-  `fork_unloaded.fork_after_the_module_is_unloaded_is_harmless`;
-  `pkcs11_tool.sh fork` (`tests/nightly/`).
+  `fork_unloaded.fork_after_the_module_is_unloaded_is_harmless`.
 - Result: not run yet.
 
 ### H-k Firmware crypto paths
