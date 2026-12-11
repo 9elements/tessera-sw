@@ -115,13 +115,36 @@ jobs:
         run: |
           ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error
 
+      # The cases labelled slow run on simulators and file stores of their own,
+      # so the memory store run covers them.
       - name: Functional tests, file object store (TSRA_PKCS11_PERSIST=1)
         if: ${{ !cancelled() && steps.san-tests.outcome == 'success' }}
         env:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/plugins/tsra_pkcs11/tests/lsan.supp
         run: |
           TSRA_PKCS11_PERSIST=1 TSRA_PKCS11_STORE_DIR="$RUNNER_TEMP/pkcs11-store" \
-            ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error
+            ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error \
+            -LE slow
+
+      # The fault cases tests/RECOVERY.md names, run once more as one run's
+      # results table, which the next step keeps as an artifact.
+      - name: Recovery report
+        id: recovery-report
+        if: ${{ !cancelled() && steps.san-tests.outcome == 'success' }}
+        env:
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/plugins/tsra_pkcs11/tests/lsan.supp
+        run: |
+          plugins/tsra_pkcs11/tests/recovery_report.sh \
+            "$RUNNER_TEMP/pkcs11-cpp-tests/tsra_pkcs11_cpp_tests" \
+            "$RUNNER_TEMP/recovery-report.md"
+
+      - name: Keep the recovery report
+        if: ${{ !cancelled() && steps.recovery-report.outcome != 'skipped' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recovery-report-${{ matrix.os }}
+          path: ${{ runner.temp }}/recovery-report.md
+          if-no-files-found: error
 
   # The interop checks, in the Ubuntu 26.04 container of the provider matrix:
   # OpenSSL 3.5 with the distribution's pkcs11-provider, nginx, GnuTLS, NSS

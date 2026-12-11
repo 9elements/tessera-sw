@@ -22,7 +22,6 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <gtest/gtest.h>
 #include <openssl/evp.h>
 #include <openssl/obj_mac.h>
@@ -74,27 +73,6 @@ const std::string kFunctionFailed = std::to_string(CKR_FUNCTION_FAILED);
 
 /// The processes whose first logins meet at the directory's lock.
 constexpr size_t kFirstLogins = 2;
-
-/// How many processes wait for the flock of `path`: /proc/locks lists each
-/// waiter as a "-> FLOCK" line ending in the file's inode number.
-size_t flock_waiters(const std::string &path)
-{
-    struct stat st = {};
-    if (stat(path.c_str(), &st) != 0)
-    {
-        return 0;
-    }
-    const std::string inode = ":" + std::to_string(st.st_ino) + " ";
-    std::ifstream locks("/proc/locks");
-    size_t n = 0;
-    for (std::string line; std::getline(locks, line);)
-    {
-        n +=
-            ((line.find("-> FLOCK") != std::string::npos) && (line.find(inode) != std::string::npos)
-            );
-    }
-    return n;
-}
 
 } // namespace
 

@@ -92,6 +92,7 @@ set(SOURCE
     session/fork_tests.cpp
     resiliency/material_tests.cpp
     resiliency/reset_tests.cpp
+    resiliency/fault_tests.cpp
     object/attr_tests.cpp
     object/persist_tests.cpp
     object/policy_tests.cpp
@@ -167,5 +168,24 @@ target_link_libraries(
         ${CMAKE_DL_LIBS}
 )
 
+# The reset storm and the cases that wait out the SDK's retries after a failed
+# recovery (about 13 s each) carry the label slow, so a CI run can leave them
+# to another run of the same suite (ctest -LE slow). Each runs on a simulator
+# and file store of its own, which the store a run selects does not change.
+# TEST_FILTER needs CMake 3.22; an older one labels nothing.
+set(SLOW_TESTS
+    reset.older_logins_end_when_a_new_process_provisions_first_today
+    reset.a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays
+    reset_storm.workers_of_two_processes_keep_working_through_resets
+    store_fault.a_restore_that_cannot_write_needs_a_new_login
+    store_fault.an_inaccessible_resiliency_dir_fails_recovery_until_access_returns
+)
+list(JOIN SLOW_TESTS ":" SLOW_FILTER)
+
 include(GoogleTest)
-gtest_discover_tests(tsra_pkcs11_cpp_tests)
+if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.22")
+    gtest_discover_tests(tsra_pkcs11_cpp_tests TEST_FILTER "-${SLOW_FILTER}")
+    gtest_discover_tests(tsra_pkcs11_cpp_tests TEST_FILTER "${SLOW_FILTER}" PROPERTIES LABELS slow)
+else()
+    gtest_discover_tests(tsra_pkcs11_cpp_tests)
+endif()

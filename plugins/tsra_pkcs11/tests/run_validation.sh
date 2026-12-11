@@ -14,7 +14,8 @@
 # functional suite (integration-tests/cpp) on the memory and the file object
 # store and the per-PR part of the pkcs11-check gate (tests/pkcs11-check)
 # against the simulator. The two it leaves out are the functional suite on an
-# ASan build of the module and the libFuzzer run, which needs clang.
+# ASan build of the module, the only run of the cases labelled slow, and the
+# libFuzzer run, which needs clang.
 #
 # pkcs11-tool is expected locally (extracted from a distro package, no system
 # install). Point PKCS11_TESTING at that directory; it defaults to the
@@ -181,14 +182,16 @@ if [ -f "$HSMMOD" ]; then
     done
     cmake --build "$WORK/cpp-tests" --parallel > "$WORK/cmake-build.log" 2>&1 \
         || { tail -n 30 "$WORK/cmake-build.log"; echo "   (cmake build failed)"; exit 1; }
+    "$HERE/recovery_report.sh" --check "$WORK/cpp-tests/tsra_pkcs11_cpp_tests" \
+        || { echo "   (the recovery catalogue names a missing case)"; exit 1; }
     TSRA_PKCS11_MODULE="$HSMMOD" ctest --test-dir "$WORK/cpp-tests" --output-on-failure \
-        --no-tests=error || { echo "   (functional suite failed)"; exit 1; }
+        --no-tests=error -LE slow || { echo "   (functional suite failed)"; exit 1; }
 
     echo; echo "== emulator-backed: gtest functional suite on the file store (PERSIST=1) =="
     # Not pre-created: the module must create the store directory owner-only.
     store="$WORK/pkcs11-store"
     TSRA_PKCS11_PERSIST=1 TSRA_PKCS11_STORE_DIR="$store" TSRA_PKCS11_MODULE="$HSMMOD" \
-        ctest --test-dir "$WORK/cpp-tests" --output-on-failure --no-tests=error \
+        ctest --test-dir "$WORK/cpp-tests" --output-on-failure --no-tests=error -LE slow \
         || { echo "   (functional suite on the file store failed)"; exit 1; }
     mode="$(stat -c %a "$store")"
     [ "$mode" = 700 ] || { echo "   (store directory mode is $mode, not 700)"; exit 1; }

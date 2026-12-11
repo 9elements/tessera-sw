@@ -132,7 +132,9 @@ jobs:
 
       # GoogleTest suite driving the module ABI against the emulator build,
       # one process per test case via gtest_discover_tests. It runs twice:
-      # on the memory object store and on the file store.
+      # on the memory object store and on the file store. The cases labelled
+      # slow (the reset storm and the failed recoveries) run in the ASan run
+      # only: each brings a simulator and a file store of its own.
       - name: Build the functional tests (GoogleTest suite)
         run: |
           set -euo pipefail
@@ -140,9 +142,17 @@ jobs:
             -B "$RUNNER_TEMP/pkcs11-cpp-tests" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/pkcs11-cpp-tests" --parallel
 
+      # Every case tests/RECOVERY.md names must exist, so a rename cannot drop
+      # a row of the recovery report that pkcs11-nightly.yml writes.
+      - name: The recovery catalogue names existing cases
+        run: |
+          plugins/tsra_pkcs11/tests/recovery_report.sh --check \
+            "$RUNNER_TEMP/pkcs11-cpp-tests/tsra_pkcs11_cpp_tests"
+
       - name: Functional tests, memory object store
         run: |
-          ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error
+          ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error \
+            -LE slow
 
       # The store directory is not created beforehand: the module must create
       # it, owner-only, on C_Initialize.
@@ -151,7 +161,8 @@ jobs:
           set -euo pipefail
           store="$RUNNER_TEMP/pkcs11-store"
           TSRA_PKCS11_PERSIST=1 TSRA_PKCS11_STORE_DIR="$store" \
-            ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error
+            ctest --test-dir "$RUNNER_TEMP/pkcs11-cpp-tests" --output-on-failure --no-tests=error \
+            -LE slow
           mode="$(stat -c %a "$store")"
           echo "store directory mode: $mode"
           test "$mode" = 700
@@ -199,7 +210,7 @@ jobs:
       # build through cargo; the suite is built with ASan too, so the runtime is
       # loaded before the module. A fresh simulator, from the server binary the
       # first start built, serves it; the module path written here holds for
-      # the steps after it.
+      # the steps after it. This is the run with the cases labelled slow.
       - name: Build PKCS#11 module for hardware and the simulator, with ASan
         id: asan-module
         if: ${{ !cancelled() }}

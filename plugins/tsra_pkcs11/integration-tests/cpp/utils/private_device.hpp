@@ -128,6 +128,36 @@ constexpr const char *kSharedKeyLabel = "shared-token-key";
 /// The IV bytes of the shared key's ciphertext: any fixed value.
 constexpr CK_BYTE kSharedIvFill = 0x5A;
 
+/// A recovery that fails has gone through the SDK's retries: five backoffs
+/// from 400 ms (api/lib/src/resiliency.rs), so well over this, with no upper
+/// bound asserted.
+constexpr auto kRetriesAtLeast = std::chrono::seconds(5);
+
+/// A child that waits out the SDK's retries: about 13 s come on top of the
+/// work the hang guard bounds, so it gets twice that.
+constexpr auto kRecoveryDeadline = 2 * kHangDeadline;
+
+/// How many processes wait for the flock of `path`: /proc/locks lists each
+/// waiter as a "-> FLOCK" line ending in the file's inode number.
+inline size_t flock_waiters(const std::string &path)
+{
+    struct stat st = {};
+    if (stat(path.c_str(), &st) != 0)
+    {
+        return 0;
+    }
+    const std::string inode = ":" + std::to_string(st.st_ino) + " ";
+    std::ifstream locks("/proc/locks");
+    size_t n = 0;
+    for (std::string line; std::getline(locks, line);)
+    {
+        n +=
+            ((line.find("-> FLOCK") != std::string::npos) && (line.find(inode) != std::string::npos)
+            );
+    }
+    return n;
+}
+
 /// A file of the recovery directory `dir` as bytes; empty when missing.
 inline std::vector<unsigned char> read_file(const std::string &dir, const char *name)
 {

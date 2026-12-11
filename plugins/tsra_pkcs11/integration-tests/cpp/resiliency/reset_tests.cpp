@@ -6,31 +6,36 @@
 /// A reset of the partition, what a live migration or a firmware recovery
 /// does to the device, is invisible to PKCS#11 callers: the SDK restores the
 /// partition with the material C_Login stored (material_tests.cpp), in the
-/// process whose call meets the reset or in the next one that logs in, and
+/// process whose call meets the reset or in the next one that logs in, also
+/// when the reset falls while that login waits for the directory's lock, and
 /// the token keys work on, giving the same ciphertext. Sessions, the login,
 /// object handles and operations in progress stay; a recovery that fails
 /// keeps them too, and a key operation then returns CKR_USER_NOT_LOGGED_IN
 /// (-29; the status map's rows are in tests/aes_template_test.c). One order
-/// is a known limit: when a process that was not logged in
-/// provisions the reset partition first, the SDK does not advance its restore epoch, and the
+/// is a known limit: when a process that was not logged in provisions the
+/// reset partition first, the SDK does not advance its restore epoch, and the
 /// processes logged in before must log in again. A login after a reset
 /// without the stored masked owner backup key is refused and leaves no new
 /// endorsement key behind. The reset comes
 /// from utils/reset.hpp. Each case runs on a simulator of its own
 /// (utils/private_device.hpp), so neither the reset nor the material touches
 /// the device the rest of the suite shares; the work runs as reset_child.* in
-/// processes of their own.
+/// processes of their own. More faults are in fault_tests.cpp.
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -60,15 +65,6 @@ constexpr std::array<std::pair<CK_MECHANISM_TYPE, const char *>, 3> kFamilies = 
 /// value of its bytes: any fixed one.
 constexpr size_t kAesKeyBytes = 32;
 constexpr CK_BYTE kWrappedKeyFill = 0x42;
-
-/// A recovery that fails has gone through the SDK's retries: five backoffs
-/// from 400 ms (api/lib/src/resiliency.rs), so well over this, with no upper
-/// bound asserted.
-constexpr auto kRetriesAtLeast = std::chrono::seconds(5);
-
-/// A child that waits out the SDK's retries: about 13 s come on top of the
-/// work the hang guard bounds, so it gets twice that.
-constexpr auto kRecoveryDeadline = 2 * kHangDeadline;
 
 /// C_Login as CKU_USER with the test PIN and its last byte changed.
 CK_RV login_wrong_pin(CK_SESSION_HANDLE s)
@@ -256,6 +252,43 @@ TEST_F(reset, the_first_login_after_a_reset_sets_the_credential)
     EXPECT_EQ(c0, first.values["c"]) << "and gets the old token key";
     EXPECT_EQ(std::to_string(CKR_FUNCTION_FAILED), dev.run("reset_child.logs_in").values["login"])
         << "the PIN of before the reset is now the wrong one";
+}
+
+TEST_F(reset, a_reset_while_a_first_login_waits_for_the_lock_is_restored_by_that_login)
+{
+    NEEDS_PRIVATE_DEVICE();
+    PrivateDevice dev;
+    ASSERT_TRUE(dev.ok()) << "could not start " << PrivateSimulator::server_bin();
+    std::string c0 = dev.run("reset_child.makes_the_shared_key").values["c"];
+    ASSERT_FALSE(c0.empty());
+
+    // This case holds the directory's lock, as a process that restores the
+    // partition does, so a new process's C_Login stops after it opened the
+    // partition and before its first device call; the reset falls there.
+    const std::string lock = dev.resiliency_dir() + "/.lock";
+    int fd = open(lock.c_str(), O_RDWR | O_CLOEXEC);
+    ASSERT_GE(fd, 0) << lock;
+    ASSERT_EQ(0, flock(fd, LOCK_EX));
+    SubprocessModule::Result login;
+    std::thread child([&] {
+        login = SubprocessModule::run("reset_child.logs_in_and_encrypts", dev.env());
+    });
+    auto until = std::chrono::steady_clock::now() + kHangDeadline;
+    while ((flock_waiters(lock) == 0) && (std::chrono::steady_clock::now() < until))
+    {
+        std::this_thread::sleep_for(kChildPoll);
+    }
+    size_t waiting = flock_waiters(lock);
+    if (waiting == 1)
+    {
+        dev.run("reset_child.resets_the_partition");
+    }
+    close(fd); // releases the lock
+    child.join();
+    ASSERT_EQ(1u, waiting) << "the first login waits for the directory's lock";
+    EXPECT_EQ(std::to_string(CKR_OK), login.values["login"])
+        << "the login finds the partition reset and restores it with the stored material";
+    EXPECT_EQ(c0, login.values["c"]) << "the token key is the same key";
 }
 
 TEST_F(reset, a_login_after_a_reset_without_the_masked_key_is_function_failed)

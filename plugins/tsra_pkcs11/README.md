@@ -592,10 +592,14 @@ provisions the partition first. The simulator's reset (`tsra_part_reset`, the
 H-e). The SDK retries a device call that meets the reset and restores the
 partition in between, which delays that call (a restore takes well below a
 second on the simulator). When the restore keeps failing, the SDK gives up after
-five retries with a backoff from 400 ms, about 13 s in all. A key operation
-then returns `CKR_USER_NOT_LOGGED_IN`, as its device session could not be
-renegotiated (-29), and other calls return `CKR_DEVICE_ERROR`; either way the
-session and the login stay, and the caller retries the call later. The call
+five retries with a backoff from 400 ms, about 13 s in all. The call then
+returns `CKR_USER_NOT_LOGGED_IN` when its device session could not be
+renegotiated (-29), as a key operation does, and `CKR_DEVICE_ERROR` for the
+other device failures a reset leaves. Either way the session and the login
+stay. When the restore failed before it reached the device (the resiliency
+directory unreadable), a later call restores the partition; when it
+provisioned the partition but could not store the new backup masking key,
+only `C_Logout` and `C_Login` bring the process's keys back. The call
 holds the module lock all the while, so the process's other threads and a
 `fork()` wait for it, up to about 13 s. A key whose masked blob no longer
 unmasks, because the partition was provisioned with other material, is
@@ -1079,14 +1083,19 @@ verification, what `C_Logout`
 does to session objects, private token objects sealed at rest, the
 configuration at `C_Initialize`, the interface list, the login rules (each
 login case in a process of its own, because the first login of a process
-provisions the emulated partition with its PIN), and the recovery material
-and partition resets (`resiliency/`, each case on a simulator of its own). So
+provisions the emulated partition with its PIN), the recovery material,
+partition resets and the faults around them (`resiliency/`: resets under load
+from two processes, killed processes, file writes the host refuses and an
+unreadable resiliency directory, each case on a simulator of its own). So
 it needs the emulator or hardware build (see the CMakeLists.txt header for
 the build/run recipe; `TSRA_PKCS11_MODULE` points it at a module,
 `TSRA_PKCS11_TEST_PIN` overrides the test PIN, and
 `TSRA_PKCS11_RESILIENCY_DIR`, the device's recovery directory, is required).
 On the emulator the cases in `resiliency/` fail, rather than skip, when
 `TSRA_TEST_ARGS` names no `server_bin` to start their simulators from.
+`tests/RECOVERY.md` lists the faults the suite makes, what the module does in
+each and what only hardware can show; `tests/recovery_report.sh` runs the
+cases it names and writes one run's results as a table.
 `tests/pkcs11-check/` is the conformance gate: it runs pkcs11-check, pinned
 with every dependency by hash and as released, and requires every test on
 its include-list to pass, which is how spec behaviour is kept from
@@ -1106,19 +1115,22 @@ refusals. The CI
 workflow (`.github/workflows/pkcs11.yml`) runs all of these on pull requests
 into main: the unit harnesses under UBSan and under ASan
 (`tests/build_units.sh`), the functional suite on the memory store, on the
-file store (`TSRA_PKCS11_PERSIST=1`) and against an ASan build of the module,
-60 s of libFuzzer over the template decoders (`tests/template_fuzz.c`), the
-per-PR part of the pkcs11-check gate, the import tool's test and a
-pkcs11-tool fork smoke. A job of its own, in the Ubuntu 26.04 container,
-runs the interop checks: OpenSSL 3.5
+file store (`TSRA_PKCS11_PERSIST=1`) and against an ASan build of the module
+(the cases labelled `slow`, the reset storm and the failed recoveries, only in
+the last), a check that every case `tests/RECOVERY.md` names exists, 60 s of
+libFuzzer over the template decoders (`tests/template_fuzz.c`), the per-PR
+part of the pkcs11-check gate, the import tool's test and a pkcs11-tool fork
+smoke. A job of its own, in the Ubuntu 26.04 container, runs the interop
+checks: OpenSSL 3.5
 with pkcs11-provider in front of the module (digests, and nginx serving TLS
 1.3 with token keys), GnuTLS, NSS and p11-kit (`tests/interop/`),
 pkcs11-provider's own test suite (`tests/pkcs11-provider/`) and OpenSC
 p11test against a golden result (`tests/p11test/`).
 `.github/workflows/pkcs11-nightly.yml` adds the rest: the functional suite
-under ASan and UBSan on both stores, the full pkcs11-check run against its
-baseline and pkcs11-tool thread, fork and import-refusal smokes
-(`tests/nightly/`), and runs the interop checks again.
+under ASan and UBSan on both stores (the slow cases on the memory store
+only), the full pkcs11-check run against its baseline, pkcs11-tool thread,
+fork and import-refusal smokes (`tests/nightly/`) and the recovery report,
+kept as an artifact, and runs the interop checks again.
 `tests/CONFORMANCE.md` summarises every external tool: its version, where it
 runs, its counts and what stays off. `tests/HARDWARE.md` lists what only a
 device can show, and how to run the same suites on one.

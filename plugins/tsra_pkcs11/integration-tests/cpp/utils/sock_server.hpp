@@ -101,6 +101,9 @@ class PrivateSimulator
         if (!resiliency_dir_.empty())
         {
             std::error_code ec;
+            // A case killed before it gave the directory its mode back leaves
+            // it without access, and remove_all could not enter it.
+            std::filesystem::permissions(resiliency_dir_, std::filesystem::perms::owner_all, ec);
             std::filesystem::remove_all(resiliency_dir_, ec); // a leftover is only clutter
         }
     }

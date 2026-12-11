@@ -147,8 +147,9 @@ and the result of the last hardware run.
   until the SDK advances its restore epoch for that provisioning itself. A
   process that holds sessions through an NSSR keeps them otherwise: its next
   call works after a delay, and a call whose recovery fails returns
-  `CKR_USER_NOT_LOGGED_IN` (a key operation) or `CKR_DEVICE_ERROR` with the
-  session and the login kept. Record how long
+  `CKR_USER_NOT_LOGGED_IN` (a device session that could not be renegotiated,
+  as for a key operation) or `CKR_DEVICE_ERROR`, with the session and the
+  login kept. Record how long
   the first call after the reset takes. Watch for a first `C_Login` in a new
   process that fails with `CKR_DEVICE_ERROR` while other processes reopen
   their device sessions after the reset (a nonce mismatch, -24, at the
@@ -164,7 +165,10 @@ and the result of the last hardware run.
   `reset.older_logins_end_when_a_new_process_provisions_first_today`,
   `reset.a_login_after_a_reset_without_the_masked_key_is_function_failed`,
   `reset.a_login_after_a_reset_with_an_emptied_dir_is_function_failed_and_leaves_no_key`,
-  `reset.a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays`.
+  `reset.a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays`,
+  `reset.a_reset_while_a_first_login_waits_for_the_lock_is_restored_by_that_login`,
+  `reset_storm.workers_of_two_processes_keep_working_through_resets`; the
+  other faults around a reset are in `tests/RECOVERY.md`.
 - Result: not run yet.
 
 ### H-f First login wins
@@ -202,6 +206,10 @@ and the result of the last hardware run.
 
 - Run: create token keys, `kill -9` the process, repeat.
 - Expect: record whether device key entries stay until a partition reset.
+- Cases (emulator only; they show that a killed process neither blocks the
+  next recovery nor harms the others, not what stays on the device):
+  `kill.a_killed_lock_holder_does_not_block_recovery`,
+  `kill.a_process_killed_mid_operation_leaves_the_others_working`.
 - Result: not run yet.
 
 ### H-j Fork
