@@ -73,8 +73,9 @@ if [ -f "$HSMMOD" ]; then
 
     # The module reaches the simulator over the DDI socket transport; it never
     # links one. Start a ddi_sock_server unless TSRA_DDI_ARGS names one
-    # (sock=<endpoint>) already. The functional suite's fresh-HSM cases start
-    # their own from server_bin.
+    # (sock=<endpoint>) already; a caller that names one also names that
+    # simulator's recovery directory in TSRA_PKCS11_RESILIENCY_DIR. The
+    # functional suite's fresh-HSM cases start their own from server_bin.
     echo; echo "== emulator-backed: simulator (ddi_sock_server) =="
     if ! [[ "${TSRA_DDI_ARGS:-}" =~ (^|;)[[:space:]]*sock[[:space:]]*= ]]; then
         cargo build -q --manifest-path "$REPO/Cargo.toml" -p ddi_sock_server
@@ -97,8 +98,13 @@ if [ -f "$HSMMOD" ]; then
             (umask 077; head -c 48 /dev/urandom > "$WORK/owner-backup-key.bin")
             export TSRA_PKCS11_OBK_PATH="$WORK/owner-backup-key.bin"
         fi
+        # One per simulator, never shared with another device; the module
+        # creates it.
+        export TSRA_PKCS11_RESILIENCY_DIR="$WORK/resiliency"
     fi
+    : "${TSRA_PKCS11_RESILIENCY_DIR:?TSRA_DDI_ARGS names a simulator: set TSRA_PKCS11_RESILIENCY_DIR to its recovery directory}"
     echo "   TSRA_DDI_ARGS=$TSRA_DDI_ARGS"
+    echo "   TSRA_PKCS11_RESILIENCY_DIR=$TSRA_PKCS11_RESILIENCY_DIR"
 
     echo; echo "== emulator-backed: C_Login provisioning ceremony =="
     echo "   (build it with: cargo build -p tsra_pkcs11)"

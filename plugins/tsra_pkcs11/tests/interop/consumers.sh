@@ -33,10 +33,14 @@
 # overrides the path of OpenSC's pkcs11-spy.so (by default in the library
 # directory that holds OpenSSL's module directory, the multiarch one on
 # Debian and Ubuntu).
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 
 CHECK="${1:?usage: $0 gnutls|nss|p11-kit <module.so>}"
 MOD="${2:?usage: $0 gnutls|nss|p11-kit <module.so>}"
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 SPY="${PKCS11_SPY:-$(dirname "$(openssl version -m | sed -E 's/^MODULESDIR: "(.*)"$/\1/')")/pkcs11-spy.so}"
 WORK="$(mktemp -d)"

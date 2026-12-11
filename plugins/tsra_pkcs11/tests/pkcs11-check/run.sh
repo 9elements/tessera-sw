@@ -20,6 +20,7 @@
 # the pip pin changes. Needs python3 3.12 or later and network
 # access to PyPI (PIP_INDEX_URL or PIP_FIND_LINKS with PIP_NO_INDEX=1 point
 # pip at a mirror). TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234.
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +35,9 @@ WORK="${2:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tsra-pkcs11-check}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 INCLUDE="$HERE/include-list.txt"
 BASELINE="$HERE/baseline.txt"
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 # The include-list only grows: fewer names than this fails the gate. Raise the
 # floor when names are added; lowering it is a deliberate edit with a reason.
 # The tool runs as released, and the tests that take random data from the

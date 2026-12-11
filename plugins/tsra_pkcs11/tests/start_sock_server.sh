@@ -7,7 +7,10 @@
 # runs in the background for the rest of the job, on an ephemeral loopback
 # port. TSRA_DDI_ARGS selects the SDK connection; TSRA_TEST_ARGS names the
 # server binary for fresh-HSM tests. Both go to $GITHUB_ENV, along with
-# explicit provisioning inputs generated for this private simulator.
+# explicit provisioning inputs generated for this private simulator and a
+# fresh TSRA_PKCS11_RESILIENCY_DIR: each simulator is a device of its own, and
+# two devices sharing one directory would restore each other's material. A job
+# that starts a second simulator gets a second directory.
 #
 # Usage: start_sock_server.sh <cargo target dir>
 set -euo pipefail
@@ -35,3 +38,5 @@ obk="$(realpath "$TARGET_DIR")/owner-backup-key.bin"
 (umask 077; head -c 48 /dev/urandom > "$obk")
 echo "TSRA_PKCS11_ID=01010101010101010101010101010101" >> "$GITHUB_ENV"
 echo "TSRA_PKCS11_OBK_PATH=$obk" >> "$GITHUB_ENV"
+resiliency="$(mktemp -d "$(realpath "$TARGET_DIR")/resiliency.XXXXXX")"
+echo "TSRA_PKCS11_RESILIENCY_DIR=$resiliency" >> "$GITHUB_ENV"

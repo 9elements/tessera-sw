@@ -9,11 +9,10 @@
  * no-device build, which links no tsra.h. The values are part of the C ABI
  * (api/native) and are stable.
  *
- * Administrative "already provisioned" statuses (PARTITION_ALREADY_PROVISIONED,
- * VAULT_APP_LIMIT_REACHED) are handled by the caller before mapping — the lazy
- * provisioning in tsra_pkcs11_hsm_login treats them as "already established" and lets
- * the sess_open retry decide — so the conservative mapping here is only a
- * fallback should one reach a caller.
+ * The administrative "already provisioned" statuses (PARTITION_ALREADY_PROVISIONED,
+ * VAULT_APP_LIMIT_REACHED) do not reach C_Login: the SDK's tsra_part_init
+ * answers a provisioned partition with success itself. The conservative
+ * mapping here is a fallback should one reach a caller.
  */
 CK_RV tsra_pkcs11_ckr_from_tsra_hint(int status, CK_RV invalid_handle)
 {
@@ -59,10 +58,13 @@ CK_RV tsra_pkcs11_ckr_from_tsra_hint(int status, CK_RV invalid_handle)
                * materialised into a device key (corrupt, or bound to another
                * partition), so the PKCS#11 key it claims to back is unusable. */
         return CKR_KEY_HANDLE_INVALID;
-    case -29: /* SESSION_NEEDS_RENEGOTIATION — a resiliency event (live
-               * migration, firmware recovery) invalidated the device session;
-               * recovery is C_Logout then C_Login, so surface it as the login
-               * domain does until the resiliency callbacks land. */
+    case -29: /* SESSION_NEEDS_RENEGOTIATION: the SDK could not renegotiate
+               * the device session behind the login, even after its retries.
+               * With the callbacks C_Login registers, either its restore
+               * failed for good (a later call may still restore it), or
+               * another process provisioned the partition again through its
+               * first login, for which the SDK advances no restore epoch, and
+               * only C_Logout and C_Login bring a session back. */
         return CKR_USER_NOT_LOGGED_IN;
     case -30: /* PENDING_KEY_GENERATION — transient: the device is still
                * regenerating internal keys after a resiliency event. The spec

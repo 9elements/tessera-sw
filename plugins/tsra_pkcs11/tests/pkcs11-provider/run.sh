@@ -21,12 +21,16 @@
 # PKCS11_PROVIDER overrides the provider (pkcs11.so in OpenSSL's module
 # directory), TSRA_PKCS11_IMPORT the import tool (the one the CMake build puts
 # next to the module), TSRA_PKCS11_TEST_PIN the simulator PIN 1234.
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 # The suite's logs hold the PIN and the work dir keys: owner-only files.
 umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOD="${1:?usage: $0 <module.so> [work-dir]}"
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 WORK="${2:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tsra-pkcs11-provider}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 PROV="${PKCS11_PROVIDER:-$(openssl version -m | sed -E 's/^MODULESDIR: "(.*)"$/\1/')/pkcs11.so}"

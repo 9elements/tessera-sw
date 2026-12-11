@@ -13,11 +13,15 @@
 #                                        initialises the library again
 #
 # TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234.
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 
 CHECK="${1:?usage: $0 threads|import|fork <module.so>}"
 MOD="${2:?usage: $0 threads|import|fork <module.so>}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 

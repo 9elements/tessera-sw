@@ -26,9 +26,13 @@
 # would provision it). TSRA_PKCS11_TEST_PIN overrides the simulator PIN 1234.
 # The last line counts the checks and the ones skipped: OpenSC before 0.26
 # passes no OAEP source, so its pkcs11-tool cannot run the OAEP round trips.
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 
 MOD="${1:?usage: $0 <module.so>}"
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 TOOL="${TSRA_PKCS11_IMPORT:-$(dirname "$MOD")/tsra_pkcs11_import}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 WORK="$(mktemp -d)"

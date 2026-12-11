@@ -5,6 +5,7 @@
 
 #include "tsra_pkcs11_compat.h"
 #include "tsra_pkcs11_objstore.h"
+#include "tsra_pkcs11_resiliency.h"
 #include "tsra_pkcs11_wipe.h"
 
 #include <pthread.h>
@@ -134,6 +135,12 @@ typedef struct
      * 0 = not logged in.
      */
     uint32_t hsm_session;
+
+    /* The context of the SDK's resiliency callbacks, registered on hsm_dev at
+     * C_Login. It lives in the slot table so it lasts as long as the
+     * partition handle, which C_Finalize closes before C_Initialize reuses the
+     * table; a forked child never calls the SDK on the handle it inherits. */
+    tsra_pkcs11_res_t res;
 } tsra_pkcs11_slot_t;
 
 /* ------------------------------------------------------------------------- */

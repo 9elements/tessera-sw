@@ -98,20 +98,22 @@ is judged by its output and a proof that the token did the work:
 ## Reproducing a run
 
 Each check is a script that takes the module and finds the simulator through
-`TSRA_DDI_ARGS`, `TSRA_PKCS11_ID` and `TSRA_PKCS11_OBK_PATH`, as
-`tests/start_sock_server.sh` sets them up in CI and `tests/run_validation.sh`
-locally. The per-PR part of pkcs11-check and the import tool's test run in
-`run_validation.sh`. p11test, pkcs11-provider's suite and the
-interop checks need the container's packages:
+`TSRA_DDI_ARGS`, `TSRA_PKCS11_ID`, `TSRA_PKCS11_OBK_PATH` and
+`TSRA_PKCS11_RESILIENCY_DIR`, as `tests/start_sock_server.sh` sets them up in
+CI and `tests/run_validation.sh` locally. The per-PR part of pkcs11-check and
+the import tool's test run in `run_validation.sh`. p11test, pkcs11-provider's
+suite and the interop checks need the container's packages:
 
 ```sh
 cargo build -p tsra_pkcs11 && cargo build -p ddi_sock_server
 (umask 077; head -c 48 /dev/urandom > target/owner-backup-key.bin)
+mkdir -m 700 target/resiliency   # one per simulator; a fresh one for a new simulator
 target/debug/ddi_sock_server tcp://127.0.0.1:0 &   # prints its endpoint
 docker run --rm --network host -v "$PWD:$PWD" -w "$PWD" \
     -e TSRA_DDI_ARGS="transport=sock;sock=<endpoint>" \
     -e TSRA_PKCS11_ID=01010101010101010101010101010101 \
     -e TSRA_PKCS11_OBK_PATH="$PWD/target/owner-backup-key.bin" \
+    -e TSRA_PKCS11_RESILIENCY_DIR="$PWD/target/resiliency" \
     ubuntu:26.04 bash -c '
         apt-get update && apt-get install -y --no-install-recommends \
             ca-certificates curl build-essential openssl libssl-dev pkcs11-provider \

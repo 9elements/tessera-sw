@@ -10,12 +10,16 @@
 #   pkcs11_provider.sh <module.so> [provider.so]
 #
 # provider.so defaults to pkcs11.so in OpenSSL's module directory.
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 
 MOD="${1:?usage: $0 <module.so> [provider.so]}"
 PROV="${2:-$(openssl version -m | sed -E 's/^MODULESDIR: "(.*)"$/\1/')/pkcs11.so}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 [ -f "$PROV" ] || { echo "pkcs11_provider: no provider at $PROV" >&2; exit 1; }
 
 # Early load: the digests are registered from the token's mechanism list when

@@ -34,9 +34,14 @@ extern "C"
 #define TSRA_PKCS11_ENV_PERSIST "TSRA_PKCS11_PERSIST"
 #define TSRA_PKCS11_ENV_DEBUG "TSRA_PKCS11_DEBUG"
 #define TSRA_PKCS11_ENV_OBK_PATH "TSRA_PKCS11_OBK_PATH"
+#define TSRA_PKCS11_ENV_RESILIENCY_DIR "TSRA_PKCS11_RESILIENCY_DIR"
 
 #define TSRA_PKCS11_PATH_LEN 4096
 #define TSRA_PKCS11_DEFAULT_STORE_DIR "/var/lib/tsra/pkcs11"
+/* The OpenSSL provider's default resiliency directory
+ * (TSRA_DEFAULT_RESILIENCY_STORAGE_DIR in plugins/ossl_prov), which names the
+ * SDK's files alike; what else the two share is in tsra_pkcs11_resiliency.h. */
+#define TSRA_PKCS11_DEFAULT_RESILIENCY_DIR "/var/lib/tsra/resiliency"
 
 /*
  * Module settings: the provisioning inputs for the first login after power-on,
@@ -45,15 +50,16 @@ extern "C"
  */
 typedef struct
 {
-    CK_BYTE id[P11_CREDS_ID_LEN];           /* partition ID of the credential */
-    CK_BYTE default_pin[P11_CREDS_PIN_LEN]; /* credential PIN of a login without a PIN */
-    bool id_set;                            /* id is configured, or built into the emulator */
-    bool default_pin_set;                   /* default_pin is configured */
-    char store_dir[TSRA_PKCS11_PATH_LEN];   /* persistent object-store root */
-    char obk_path[TSRA_PKCS11_PATH_LEN];    /* owner backup key file; empty if none */
-    bool store_persist;                     /* select the file backend over in-memory */
-    bool debug;                             /* trace to stderr */
-    char error[P11_CONFIG_ERROR_LEN];       /* why tsra_pkcs11_config_load failed */
+    CK_BYTE id[P11_CREDS_ID_LEN];              /* partition ID of the credential */
+    CK_BYTE default_pin[P11_CREDS_PIN_LEN];    /* credential PIN of a login without a PIN */
+    bool id_set;                               /* id is configured, or built into the emulator */
+    bool default_pin_set;                      /* default_pin is configured */
+    char store_dir[TSRA_PKCS11_PATH_LEN];      /* persistent object-store root */
+    char obk_path[TSRA_PKCS11_PATH_LEN];       /* owner backup key file; empty if none */
+    char resiliency_dir[TSRA_PKCS11_PATH_LEN]; /* recovery material after a reset */
+    bool store_persist;                        /* select the file backend over in-memory */
+    bool debug;                                /* trace to stderr */
+    char error[P11_CONFIG_ERROR_LEN];          /* why tsra_pkcs11_config_load failed */
 } tsra_pkcs11_config;
 
 /*
@@ -67,8 +73,10 @@ typedef struct
  * the reason in cfg->error for a missing, empty or unreadable file, a line that
  * is not a known "key = value", a credential that is not 32 hex characters, a
  * boolean other than 1, 0, true or false, a path that is not absolute,
- * contains "..", or does not fit, or an HSM-backed build missing the partition ID
- * or the obk_path. cfg->debug is set even then, so the reason can be traced.
+ * contains "..", or does not fit, a resiliency_dir equal to or inside the
+ * store_dir (it could be one of the store's "slot-<N>" directories, and both
+ * would flock its ".lock"), or an HSM-backed build missing the partition ID or
+ * the obk_path. cfg->debug is set even then, so the reason can be traced.
  * The caller clears `cfg` on either outcome.
  */
 CK_RV tsra_pkcs11_config_load(tsra_pkcs11_config *cfg);
@@ -77,8 +85,9 @@ CK_RV tsra_pkcs11_config_load(tsra_pkcs11_config *cfg);
  * Apply configuration file text to `cfg`, on top of what it holds: `len` bytes,
  * one "key = value" per line. Blanks around keys and values and a CR before
  * the line end are ignored; a blank line or a line starting with '#' is
- * skipped. Keys: store_dir and obk_path (absolute paths, a "file:" prefix is
- * stripped), persist and debug (booleans). Credentials are not keys.
+ * skipped. Keys: store_dir, obk_path and resiliency_dir (absolute paths, a
+ * "file:" prefix is stripped), persist and debug (booleans). Credentials are
+ * not keys.
  * CKR_GENERAL_ERROR, with the line in cfg->error, for anything else, including
  * a NUL byte. CKR_ARGUMENTS_BAD for a NULL `cfg`, or a NULL `text` with a
  * length. No I/O and no environment.

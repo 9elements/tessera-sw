@@ -102,6 +102,7 @@ export TSRA_DDI_ARGS="transport=sock;sock=tcp://127.0.0.1:23456"
 export TSRA_PKCS11_ID=01010101010101010101010101010101
 export TSRA_PKCS11_OBK_PATH="$(mktemp)"
 head -c 48 /dev/urandom > "$TSRA_PKCS11_OBK_PATH"
+export TSRA_PKCS11_RESILIENCY_DIR="$(mktemp -d)"
 plugins/tsra_pkcs11/tests/pkcs11-check/run.sh --pr target/debug/tsra_pkcs11.so
 ```
 

@@ -7,9 +7,11 @@
 # output) and talks to the device behind it, so it needs the simulator or
 # hardware-backed build. The same build reaches a running ddi_sock_server
 # named by TSRA_DDI_ARGS; cases that need an unprovisioned device start their
-# own from server_bin= in TSRA_TEST_ARGS (and skip without it). The module
-# also needs a partition ID and an owner backup key file to provision the
-# device, as plugins/tsra_pkcs11/tests/start_sock_server.sh sets up in CI:
+# own from server_bin= in TSRA_TEST_ARGS. Without it they skip, except the
+# recovery cases in resiliency/, which fail on the emulator. The module
+# also needs a partition ID, an owner backup key file to provision the device
+# and a recovery directory of that device's own, as
+# plugins/tsra_pkcs11/tests/start_sock_server.sh sets up in CI:
 #
 #   cargo build -p tsra_pkcs11
 #   cargo build -p ddi_sock_server
@@ -19,6 +21,7 @@
 #   export TSRA_PKCS11_ID=01010101010101010101010101010101
 #   (umask 077; head -c 48 /dev/urandom > target/owner-backup-key.bin)
 #   export TSRA_PKCS11_OBK_PATH="$PWD/target/owner-backup-key.bin"
+#   export TSRA_PKCS11_RESILIENCY_DIR="$(mktemp -d "$PWD/target/resiliency.XXXXXX")"
 #   cmake -S plugins/tsra_pkcs11/integration-tests/cpp -B target/pkcs11-cpp-tests
 #   cmake --build target/pkcs11-cpp-tests
 #   ctest --test-dir target/pkcs11-cpp-tests --output-on-failure --no-tests=error
@@ -87,6 +90,8 @@ set(SOURCE
     session/session_tests.cpp
     session/thread_tests.cpp
     session/fork_tests.cpp
+    resiliency/material_tests.cpp
+    resiliency/reset_tests.cpp
     object/attr_tests.cpp
     object/persist_tests.cpp
     object/policy_tests.cpp

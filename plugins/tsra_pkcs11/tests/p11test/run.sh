@@ -22,6 +22,7 @@
 # OpenSC pkcs11-tool and openssl. TSRA_PKCS11_TEST_PIN overrides the
 # simulator PIN 1234; TSRA_PKCS11_IMPORT the import tool, by default the one
 # the CMake build puts next to the module.
+# TSRA_PKCS11_RESILIENCY_DIR, the device's recovery directory, must be set.
 set -euo pipefail
 # The log can hold the PIN and the work dir an RSA key: owner-only files.
 umask 077
@@ -33,6 +34,9 @@ if [ "${1:-}" = --update ]; then
     shift
 fi
 MOD="${1:?usage: $0 [--update] <module.so> [work-dir]}"
+# The module's recovery directory belongs to the device under test; the
+# simulator scripts set it, and the default under /var/lib is never a test's.
+: "${TSRA_PKCS11_RESILIENCY_DIR:?set TSRA_PKCS11_RESILIENCY_DIR to the recovery directory of the device under test}"
 WORK="${2:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tsra-p11test}"
 PIN="${TSRA_PKCS11_TEST_PIN:-1234}"
 # OpenSC 0.27.1, tag commit 19868984dc4dc697af6a86d65ab32a1f19a43ea4.

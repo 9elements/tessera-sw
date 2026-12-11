@@ -67,6 +67,7 @@ set(TSRA_PKCS11_SOURCES
     ./src/tsra_pkcs11_store_io.c
     ./src/tsra_pkcs11_store_record.c
     ./src/tsra_pkcs11_config.c
+    ./src/tsra_pkcs11_resiliency.c
     ./src/tsra_pkcs11_status.c
     ./src/tsra_pkcs11_hsm.c
     ./src/tsra_pkcs11_key.c
