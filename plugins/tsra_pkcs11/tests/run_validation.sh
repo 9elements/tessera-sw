@@ -9,12 +9,12 @@
 # tsra_pkcs11; TSRA_PKCS11_MODULE overrides its path), it also
 # starts a simulator (ddi_sock_server, unless TSRA_DDI_ARGS names one) and
 # runs the C_Login provisioning ceremony, a pkcs11-tool AES keygen, EC key
-# pair generation and a refused pkcs11-tool key import, the key import tool's
-# test (import_tool_test.sh), the gtest functional suite
-# (integration-tests/cpp) on the memory and the file object store and the
-# per-PR part of the pkcs11-check gate (tests/pkcs11-check) against the
-# simulator. The two it leaves out are the functional suite on an ASan build
-# of the module and the libFuzzer run, which needs clang.
+# pair generation, a refused pkcs11-tool key import and a pkcs11-tool fork
+# smoke, the key import tool's test (import_tool_test.sh), the gtest
+# functional suite (integration-tests/cpp) on the memory and the file object
+# store and the per-PR part of the pkcs11-check gate (tests/pkcs11-check)
+# against the simulator. The two it leaves out are the functional suite on an
+# ASan build of the module and the libFuzzer run, which needs clang.
 #
 # pkcs11-tool is expected locally (extracted from a distro package, no system
 # install). Point PKCS11_TESTING at that directory; it defaults to the
@@ -139,6 +139,10 @@ if [ -f "$HSMMOD" ]; then
 
     echo; echo "== emulator-backed: the key import tool (tools/tsra_pkcs11_import.c) =="
     "$HERE/import_tool_test.sh" "$HSMMOD" || { echo "   (import tool test failed)"; exit 1; }
+
+    echo; echo "== emulator-backed: pkcs11-tool C_Initialize in a forked child =="
+    "$HERE/nightly/pkcs11_tool.sh" fork "$HSMMOD" 2>&1 | sed 's/^/   /' \
+        || { echo "   (the forked child's C_Initialize failed)"; exit 1; }
 
     echo; echo "== emulator-backed: gtest functional suite (integration-tests/cpp) =="
     # googletest and Wycheproof are fetched by CMake. Cache only their SOURCE

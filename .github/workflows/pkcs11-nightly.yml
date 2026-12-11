@@ -68,6 +68,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: plugins/tsra_pkcs11/tests/nightly/pkcs11_tool.sh threads "$TSRA_PKCS11_MODULE"
 
+      - name: 'pkcs11-tool: C_Initialize in a forked child'
+        if: ${{ !cancelled() }}
+        run: plugins/tsra_pkcs11/tests/nightly/pkcs11_tool.sh fork "$TSRA_PKCS11_MODULE"
+
       - name: 'pkcs11-tool: plaintext key import refused'
         if: ${{ !cancelled() }}
         run: plugins/tsra_pkcs11/tests/nightly/pkcs11_tool.sh import "$TSRA_PKCS11_MODULE"

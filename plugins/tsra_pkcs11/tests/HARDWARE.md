@@ -152,9 +152,17 @@ and the result of the last hardware run.
 
 ### H-j Fork
 
-- Run: fork a child from a process with an open device session; use the
-  session in the parent afterwards.
+- Run: fork a child from a process with an open device session; in the
+  child, call `C_Finalize` or close the inherited session, then initialise,
+  log in and encrypt; use the session in the parent afterwards.
 - Expect: the parent's device session is unharmed; the child starts fresh.
+  Until its own `C_Initialize`, the child's `C_GetFunctionList` works, while
+  `C_GetSlotList`, `C_Finalize`, and `C_GetSessionInfo` and `C_CloseSession`
+  on an inherited session return `CKR_CRYPTOKI_NOT_INITIALIZED` and reach no
+  device; its login opens a device session of its own.
+- Cases: `fork.*`, `fork_persist.child_uses_the_parents_token_key`,
+  `fork_unloaded.fork_after_the_module_is_unloaded_is_harmless`;
+  `pkcs11_tool.sh fork` (`tests/nightly/`).
 - Result: not run yet.
 
 ### H-k Firmware crypto paths

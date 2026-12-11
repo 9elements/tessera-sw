@@ -143,11 +143,11 @@ typedef struct
 typedef struct
 {
     /*
-     * Written under the lock by C_Initialize and C_Finalize. C_Initialize,
-     * C_Finalize and the entry points that read slot state without a session
-     * read it under the lock (tsra_pkcs11_lock_initialized); every other
-     * entry point reads it once before taking the lock, so the read itself
-     * must be atomic.
+     * Written under the lock by C_Initialize, C_Finalize and, in a forked
+     * child, the fork handler. C_Initialize, C_Finalize and the entry points
+     * that read slot state without a session read it under the lock
+     * (tsra_pkcs11_lock_initialized); every other entry point reads it once
+     * before taking the lock, so the read itself must be atomic.
      */
     _Atomic bool initialized;
     pthread_mutex_t lock; /* one coarse module lock; held across store calls */

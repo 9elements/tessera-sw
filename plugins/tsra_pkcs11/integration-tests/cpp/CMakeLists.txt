@@ -86,6 +86,7 @@ set(SOURCE
     session/logout_tests.cpp
     session/session_tests.cpp
     session/thread_tests.cpp
+    session/fork_tests.cpp
     object/attr_tests.cpp
     object/persist_tests.cpp
     object/policy_tests.cpp

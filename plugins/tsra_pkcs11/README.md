@@ -484,6 +484,26 @@ the spec requires). Implemented so far:
   integer, must be below 2^64 - 1: its upper 8 bytes zero and its lower 8 not
   all 0xFF, so the device can advance it past the data unit. Any other tweak
   returns `CKR_MECHANISM_PARAM_INVALID`, where PKCS#11 allows any 16 bytes.
+- **Fork and application mutexes.** A forked child starts with the module
+  uninitialised: every call but `C_Initialize`, `C_GetFunctionList`,
+  `C_GetInterfaceList` and `C_GetInterface` returns
+  `CKR_CRYPTOKI_NOT_INITIALIZED`, so the child calls `C_Initialize` and
+  `C_Login` again, and its login opens a device session of its own. The
+  parent's session and object handles are unusable in the child, and no
+  interface sets `CKF_INTERFACE_FORK_SAFE`: the inherited device sessions
+  share the parent's connection to the device, and releasing them in the
+  child would end the parent's. The module leaves what the child inherits in
+  place, neither freed nor wiped, so the child keeps a copy of it in memory
+  until it execs or exits: the input buffered by multi-part
+  operations, running digests, the attribute values of objects kept in
+  memory, and the SDK's handles and streams. `fork()` waits while another
+  thread is inside a module call. The first `C_Initialize` registers the fork
+  handlers, so a fork while another thread is inside a call made before it
+  can leave the child's `C_Initialize` waiting forever. The module locks with
+  its own mutex only: `C_Initialize` with application mutex callbacks needs
+  `CKF_OS_LOCKING_OK` and returns `CKR_CANT_LOCK` without it. PKCS#11 lets a
+  fork-safe library keep inherited sessions usable, and a library lock with
+  the application's mutexes.
 
 ## Key storage and key lifetime
 
@@ -933,15 +953,16 @@ into main: the unit harnesses under UBSan and under ASan
 (`tests/build_units.sh`), the functional suite on the memory store, on the
 file store (`TSRA_PKCS11_PERSIST=1`) and against an ASan build of the module,
 60 s of libFuzzer over the template decoders (`tests/template_fuzz.c`), the
-per-PR part of the pkcs11-check gate and the import tool's test. A job of its
-own, in the Ubuntu 26.04 container, runs the interop checks: OpenSSL 3.5
+per-PR part of the pkcs11-check gate, the import tool's test and a
+pkcs11-tool fork smoke. A job of its own, in the Ubuntu 26.04 container,
+runs the interop checks: OpenSSL 3.5
 with pkcs11-provider in front of the module (digests, and nginx serving TLS
 1.3 with token keys), GnuTLS, NSS and p11-kit (`tests/interop/`),
 pkcs11-provider's own test suite (`tests/pkcs11-provider/`) and OpenSC
 p11test against a golden result (`tests/p11test/`).
 `.github/workflows/pkcs11-nightly.yml` adds the rest: the functional suite
 under ASan and UBSan on both stores, the full pkcs11-check run against its
-baseline and pkcs11-tool thread and import-refusal smokes
+baseline and pkcs11-tool thread, fork and import-refusal smokes
 (`tests/nightly/`), and runs the interop checks again.
 `tests/CONFORMANCE.md` summarises every external tool: its version, where it
 runs, its counts and what stays off. `tests/HARDWARE.md` lists what only a

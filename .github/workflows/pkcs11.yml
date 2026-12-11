@@ -126,6 +126,10 @@ jobs:
       - name: Key import tool
         run: plugins/tsra_pkcs11/tests/import_tool_test.sh "$TSRA_PKCS11_MODULE"
 
+      # A child forked after C_Initialize initialises the module afresh.
+      - name: 'pkcs11-tool: C_Initialize in a forked child'
+        run: plugins/tsra_pkcs11/tests/nightly/pkcs11_tool.sh fork "$TSRA_PKCS11_MODULE"
+
       # GoogleTest suite driving the module ABI against the emulator build,
       # one process per test case via gtest_discover_tests. It runs twice:
       # on the memory object store and on the file store.
