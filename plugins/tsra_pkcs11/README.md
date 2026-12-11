@@ -18,6 +18,9 @@ the spec requires). Implemented so far:
   `C_GetFunctionList` returns the 2.40 table.
   `C_GetMechanismList` reports only the thirty-three mechanisms below, and
   `C_GetTokenInfo` the real session counts (at most 256 sessions).
+  The module locks with its own mutex: `C_Initialize` accepts application
+  mutex callbacks only together with `CKF_OS_LOCKING_OK` and refuses them
+  without it with `CKR_CANT_LOCK`.
 - **`C_Login`**: runs the TSRA provisioning ceremony and opens one device
   session for the token. Provisioning is done lazily: login opens a device
   session and provisions the partition only if the device reports it is not

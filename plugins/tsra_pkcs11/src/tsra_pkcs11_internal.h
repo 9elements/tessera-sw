@@ -8,6 +8,7 @@
 #include "tsra_pkcs11_wipe.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -141,9 +142,15 @@ typedef struct
 
 typedef struct
 {
-    bool initialized;
+    /*
+     * Written under the lock by C_Initialize and C_Finalize. C_Initialize,
+     * C_Finalize and the entry points that read slot state without a session
+     * read it under the lock (tsra_pkcs11_lock_initialized); every other
+     * entry point reads it once before taking the lock, so the read itself
+     * must be atomic.
+     */
+    _Atomic bool initialized;
     pthread_mutex_t lock; /* one coarse module lock; held across store calls */
-    bool os_locking_ok;   /* from CK_C_INITIALIZE_ARGS */
     bool default_pin;     /* a default PIN is configured: CKF_PROTECTED_AUTHENTICATION_PATH */
 
     tsra_pkcs11_slot_t slots[TSRA_PKCS11_MAX_SLOTS];
@@ -160,6 +167,16 @@ extern tsra_pkcs11_module_t g_tsra_pkcs11;
 /* Acquire / release the module lock (g_tsra_pkcs11.lock). */
 void tsra_pkcs11_lock(void);
 void tsra_pkcs11_unlock(void);
+
+/*
+ * Take the module lock for an entry point that reads slot state without a
+ * session: CKR_OK with the lock held, or CKR_CRYPTOKI_NOT_INITIALIZED with
+ * it released. C_Initialize fills the slot table and C_Finalize clears it,
+ * so the check and the reads must sit in one lock span. Entry points that
+ * take a session handle do not need it: they look the handle up under the
+ * lock, in the session table that C_Finalize empties under the same lock.
+ */
+CK_RV tsra_pkcs11_lock_initialized(void);
 
 /* ------------------------------------------------------------------------- */
 /* Shared helpers                                                            */

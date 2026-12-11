@@ -11,6 +11,7 @@
 #include "tsra_pkcs11_key.h"
 
 #include <stdarg.h>
+#include <stdatomic.h>
 
 tsra_pkcs11_module_t g_tsra_pkcs11 = {
     .initialized = false,
@@ -28,8 +29,22 @@ void tsra_pkcs11_unlock(void)
     pthread_mutex_unlock(&g_tsra_pkcs11.lock);
 }
 
-/* The configuration's debug setting, applied by C_Initialize. */
-static bool log_enabled = false;
+CK_RV tsra_pkcs11_lock_initialized(void)
+{
+    tsra_pkcs11_lock();
+    if (!g_tsra_pkcs11.initialized)
+    {
+        tsra_pkcs11_unlock();
+        return CKR_CRYPTOKI_NOT_INITIALIZED;
+    }
+    return CKR_OK;
+}
+
+/*
+ * The configuration's debug setting, applied by C_Initialize. Atomic: a log
+ * call reads it without the lock, also outside every entry point's lock span.
+ */
+static _Atomic bool log_enabled = false;
 
 void tsra_pkcs11_log(const char *fmt, ...)
 {
@@ -162,7 +177,6 @@ static const tsra_pkcs11_store_cipher STORE_CIPHER = {
 
 CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
 {
-    bool os_locking_ok = true;
     if (pInitArgs != NULL_PTR)
     {
         CK_C_INITIALIZE_ARGS_PTR args = (CK_C_INITIALIZE_ARGS_PTR)pInitArgs;
@@ -173,14 +187,22 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
         /* The four mutex callbacks must be all-NULL or all-set. */
         int n = (args->CreateMutex != NULL) + (args->DestroyMutex != NULL) +
                 (args->LockMutex != NULL) + (args->UnlockMutex != NULL);
-        if (n != 0 && n != 4)
+        if ((n != 0) && (n != 4))
         {
             return CKR_ARGUMENTS_BAD;
         }
-        /* We always use native pthread locking, which covers the NULL and
-         * CKF_OS_LOCKING_OK cases. Honouring caller-supplied mutexes with
-         * CKF_OS_LOCKING_OK clear is a conformance follow-up. */
-        os_locking_ok = (args->flags & CKF_OS_LOCKING_OK) != 0 || n == 0;
+        /*
+         * The module locks with its own pthread mutex only. With
+         * CKF_OS_LOCKING_OK set, PKCS#11 lets it do so even when the caller
+         * also supplies mutex callbacks; with the flag clear, the callbacks
+         * are the only locking the caller allows, and a module that cannot
+         * use them answers CKR_CANT_LOCK. CKF_LIBRARY_CANT_CREATE_OS_THREADS
+         * needs nothing: neither the module nor the SDK starts a thread.
+         */
+        if ((n == 4) && ((args->flags & CKF_OS_LOCKING_OK) == 0))
+        {
+            return CKR_CANT_LOCK;
+        }
     }
 
     tsra_pkcs11_lock();
@@ -189,9 +211,6 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
         tsra_pkcs11_unlock();
         return CKR_CRYPTOKI_ALREADY_INITIALIZED;
     }
-    /* Commit global state only after we hold the lock and know we are the
-     * initializing caller. */
-    g_tsra_pkcs11.os_locking_ok = os_locking_ok;
 
     memset(g_tsra_pkcs11.slots, 0, sizeof(g_tsra_pkcs11.slots));
     memset(g_tsra_pkcs11.sessions, 0, sizeof(g_tsra_pkcs11.sessions));
@@ -248,11 +267,7 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
     g_tsra_pkcs11.initialized = true;
     tsra_pkcs11_unlock();
 
-    TSRA_PKCS11_LOG(
-        "C_Initialize: OK (%d slot(s), os_locking=%d)",
-        n_slots,
-        (int)g_tsra_pkcs11.os_locking_ok
-    );
+    TSRA_PKCS11_LOG("C_Initialize: OK (%d slot(s))", n_slots);
     return CKR_OK;
 }
 
