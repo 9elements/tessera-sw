@@ -14,9 +14,7 @@ extern "C"
 
 /*
  * HSM-binding layer: the only place that calls tsra_* and the only place that
- * translates tsra_status into CK_RV (via tsra_pkcs11_status.h). Compiled against the
- * SDK under TSRA_WITH_HSM; the no-device build provides stubs so the framework
- * still loads and the object/digest paths remain testable.
+ * translates tsra_status into CK_RV (via tsra_pkcs11_status.h).
  */
 
 /*

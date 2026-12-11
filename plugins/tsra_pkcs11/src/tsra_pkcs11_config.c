@@ -412,7 +412,6 @@ CK_RV tsra_pkcs11_config_load(tsra_pkcs11_config *cfg)
             &cfg->default_pin_set
         );
     }
-#if defined(TSRA_WITH_HSM)
     if ((rv == CKR_OK) && !cfg->id_set)
     {
         snprintf(cfg->error, sizeof(cfg->error), "%s: required for HSM access", TSRA_PKCS11_ENV_ID);
@@ -430,7 +429,6 @@ CK_RV tsra_pkcs11_config_load(tsra_pkcs11_config *cfg)
         );
         rv = CKR_GENERAL_ERROR;
     }
-#endif
     return rv;
 }
 

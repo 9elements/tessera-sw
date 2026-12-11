@@ -87,7 +87,7 @@ CK_RV tsra_pkcs11_res_mobk_write(const tsra_pkcs11_res_t *r, const unsigned char
 /*
  * Fill `out` with every callback of the SDK's resiliency configuration, `r`
  * as their context and `pota` as the endorsement callback. `r` must stay
- * valid until the partition handle closes. Defined only in the device build.
+ * valid until the partition handle closes.
  */
 void tsra_pkcs11_res_config(
     tsra_pkcs11_res_t *r,

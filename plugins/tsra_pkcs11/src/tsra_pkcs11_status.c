@@ -5,9 +5,9 @@
 
 /*
  * The cases use the raw tsra_status integer values (names in the comments)
- * rather than the TSRA_STATUS_* macros so this file also compiles in the
- * no-device build, which links no tsra.h. The values are part of the C ABI
- * (api/native) and are stable.
+ * rather than the TSRA_STATUS_* macros, so this file needs no tsra.h and its
+ * unit harness links it with a compiler alone. The values are part of the C
+ * ABI (api/native) and are stable.
  *
  * The administrative "already provisioned" statuses (PARTITION_ALREADY_PROVISIONED,
  * VAULT_APP_LIMIT_REACHED) do not reach C_Login: the SDK's tsra_part_init

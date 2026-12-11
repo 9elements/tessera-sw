@@ -21,8 +21,8 @@ the environment:
 | `TSRA_PKCS11_HW=1` | The module drives a real device. Cases named `*_hw` run; emulator-only cases skip. |
 | `TSRA_PKCS11_MODULE` | Path of the hardware-backed `tsra_pkcs11.so`. |
 | `TSRA_PKCS11_TEST_PIN` | The user PIN of the partition (default: `1234`). |
-| `TSRA_PKCS11_ID` | The partition ID, 32 hex characters. A hardware build has no built-in one and does not initialise without it. |
-| `TSRA_PKCS11_OBK_PATH` | The 48-byte owner backup key file (or `obk_path` in the file `TSRA_PKCS11_CONF` names). A hardware build does not initialise without it, and every login reads it. |
+| `TSRA_PKCS11_ID` | The partition ID, 32 hex characters. The module has no built-in one and does not initialise without it. |
+| `TSRA_PKCS11_OBK_PATH` | The 48-byte owner backup key file (or `obk_path` in the file `TSRA_PKCS11_CONF` names). The module does not initialise without it, and every login reads it. |
 | `TSRA_PKCS11_PERSIST=1`, `TSRA_PKCS11_STORE_DIR` | The file object store, in a directory that does not exist yet. |
 | `TSRA_PKCS11_IMPORT` | The key import tool the interop checks use, when it is not next to the module as the build leaves it. |
 | `TSRA_PKCS11_RESILIENCY_DIR` | The partition's recovery material (owner-only, not inside the store directory). Every test run needs it, and the suite refuses to start without it; use one directory per device and keep it across power cycles. |
@@ -79,7 +79,7 @@ and the result of the last hardware run.
   the short key file, `C_Login` fails with `CKR_FUNCTION_FAILED` and a debug
   line, on a fresh partition (which stays unprovisioned) and on a
   provisioned one.
-- Cases: `config_test` (unit, the hardware build's configuration),
+- Cases: `config_test` (unit, the configuration rules),
   `login.every_login_reads_the_owner_backup_key` (emulator only),
   `resiliency_material.first_login_writes_the_masked_owner_backup_key_and_the_endorsement_key`,
   `resiliency_material.endorsement_key_stays_the_same_across_logins_and_processes`
@@ -278,7 +278,7 @@ and the result of the last hardware run.
 ### H-m External tools
 
 - Run: pkcs11-check against an externally provisioned token; the interop
-  checks of `pkcs11.yml` against the hardware build, in the Ubuntu 26.04
+  checks of `pkcs11.yml` against the device, in the Ubuntu 26.04
   image: `tests/pkcs11-provider/run.sh`, `tests/interop/nginx.sh`,
   `tests/p11test/run.sh` and `tests/interop/consumers.sh gnutls|nss|p11-kit`;
   `p11perftest -n`.

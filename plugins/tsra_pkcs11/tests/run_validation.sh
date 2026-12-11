@@ -54,14 +54,6 @@ echo "   module $HSMMOD"
 echo "   TSRA_DDI_ARGS=$TSRA_DDI_ARGS"
 echo "   TSRA_PKCS11_RESILIENCY_DIR=$TSRA_PKCS11_RESILIENCY_DIR"
 
-echo; echo "== standalone module (no device) =="
-gcc -shared -fPIC -Wall -Wextra -Wno-unknown-pragmas \
-    -I"$PLUGIN/include/pkcs11-v3.1" \
-    "$PLUGIN"/src/*.c \
-    -o "$WORK/tsra_pkcs11.so" -lpthread
-"$HERE/pkcs11_tool.sh" --no-device "$WORK/tsra_pkcs11.so" \
-    || { echo "   (the standalone module does not load)"; exit 1; }
-
 echo; echo "== pkcs11-tool: the README's commands =="
 "$HERE/pkcs11_tool.sh" "$HSMMOD" || { echo "   (pkcs11-tool check failed)"; exit 1; }
 

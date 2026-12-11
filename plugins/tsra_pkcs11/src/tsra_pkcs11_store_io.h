@@ -17,7 +17,7 @@ extern "C"
  * owner-only directory creation, crash-atomic whole-file writes, hardened reads,
  * and cross-process advisory locking. These mirror the provider's resiliency
  * store (plugins/ossl_prov/src/tsra_ossl_resiliency.c) but stay in the CK_RV
- * domain and link no libcrypto, so the no-device smoke build still compiles.
+ * domain and link no libcrypto, so their unit harness needs a compiler alone.
  *
  * The framework holds the module lock across every store call, so these do no
  * in-process locking; tsra_pkcs11_store_lock adds cross-PROCESS exclusion for the shared

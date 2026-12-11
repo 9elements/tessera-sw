@@ -8,7 +8,7 @@
  * api/native/include/tsra_api.h under the name tsra.h (build_units.sh links
  * it into sdk/):
  *
- *   gcc -DTSRA_WITH_HSM -I ../include/pkcs11-v3.1 -I ../src -I sdk \
+ *   gcc -I ../include/pkcs11-v3.1 -I ../src -I sdk \
  *       resiliency_test.c ../src/tsra_pkcs11_resiliency.c \
  *       ../src/tsra_pkcs11_store_io.c -o resiliency_test && ./resiliency_test
  *
@@ -45,10 +45,6 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#if !defined(TSRA_WITH_HSM)
-#error "resiliency_test needs the device build's callbacks"
-#endif
 
 static int g_fail = 0;
 static int g_checks = 0;

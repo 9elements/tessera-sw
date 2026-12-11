@@ -6,19 +6,18 @@
  * backup key (src/tsra_pkcs11_config.c), driven through tsra_pkcs11_config_load
  * with setenv. No device, no libcrypto:
  *
- *   gcc -DTSRA_WITH_HSM -I ../include/pkcs11-v3.1 -I ../src config_test.c \
+ *   gcc -I ../include/pkcs11-v3.1 -I ../src config_test.c \
  *       ../src/tsra_pkcs11_config.c ../src/tsra_pkcs11_store_io.c \
  *       -o config_test && ./config_test
  *
- * Built with TSRA_WITH_HSM, like every HSM-backed product module: no
- * built-in partition ID and no built-in owner backup key, and a load without
- * either fails. Covers the store directory failing closed (empty, relative,
- * "..", overlong) while an unset variable takes the default, the resiliency
- * directory (the provider's default, the same path rules, refused at or inside
- * the store directory however spelt, a sibling and a parent taken), the "file:"
- * prefix, the boolean switches, the credentials (malformed fails closed), the
- * PIN normalisation, the owner backup key file named at load and read later,
- * and the wipe.
+ * The module has no built-in partition ID and no built-in owner backup key,
+ * and a load without either fails. Covers the store directory failing closed
+ * (empty, relative, "..", overlong) while an unset variable takes the default,
+ * the resiliency directory (the provider's default, the same path rules,
+ * refused at or inside the store directory however spelt, a sibling and a
+ * parent taken), the "file:" prefix, the boolean switches, the credentials
+ * (malformed fails closed), the PIN normalisation, the owner backup key file
+ * named at load and read later, and the wipe.
  */
 
 #define _DEFAULT_SOURCE
@@ -31,12 +30,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#if !defined(TSRA_WITH_HSM)
-#error "config_test requires the HSM-backed product configuration"
-#endif
-
-/* What every load of a hardware build needs; main sets both. The key file is
- * only named at load, so it need not exist. */
+/* What every load needs; main sets both. The key file is only named at load,
+ * so it need not exist. */
 #define P11_TEST_ID "000102030405060708090a0b0c0d0e0f"
 #define P11_TEST_OBK_PATH "/srv/obk.bin"
 
@@ -266,7 +261,7 @@ static void test_credentials(void)
     CHECK(
         (tsra_pkcs11_config_load(&cfg) == CKR_GENERAL_ERROR) && !cfg.id_set &&
             (strstr(cfg.error, TSRA_PKCS11_ENV_ID) != NULL),
-        "no partition ID -> CKR_GENERAL_ERROR (none built into a hardware build)"
+        "no partition ID -> CKR_GENERAL_ERROR (none built in)"
     );
     setenv(TSRA_PKCS11_ENV_ID, P11_TEST_ID, 1);
     CHECK(
@@ -396,7 +391,7 @@ static void test_obk(const char *root)
     CHECK(
         (tsra_pkcs11_config_load(&cfg) == CKR_GENERAL_ERROR) &&
             (strstr(cfg.error, TSRA_PKCS11_ENV_OBK_PATH) != NULL),
-        "none configured -> CKR_GENERAL_ERROR (no built-in key in a hardware build)"
+        "none configured -> CKR_GENERAL_ERROR (no built-in key)"
     );
     CHECK(
         tsra_pkcs11_config_obk(&cfg, obk) == CKR_FUNCTION_FAILED,

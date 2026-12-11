@@ -6,48 +6,26 @@
 # its output (grep): the pkcs11-tool commands the README gives users behave
 # as its Deviations section says.
 #
-#   pkcs11_tool.sh <module.so>              on the device the environment
-#                                           names: an AES key with --sensitive
-#                                           --private and an EC key pair with
-#                                           --usage-sign are generated; an EC
-#                                           key pair without a usage and a
-#                                           plaintext AES key written with
-#                                           --write-object are refused with
-#                                           CKR_TEMPLATE_INCONSISTENT
-#   pkcs11_tool.sh --no-device <module.so>  the module built without a device
-#                                           loads and shows its placeholder
-#                                           token
+#   pkcs11_tool.sh <module.so>
+#
+# On the device the environment names, an AES key with --sensitive --private
+# and an EC key pair with --usage-sign are generated; an EC key pair without a
+# usage and a plaintext AES key written with --write-object are refused with
+# CKR_TEMPLATE_INCONSISTENT.
 #
 # The keys go to a fresh file store. TSRA_PKCS11_TEST_PIN overrides the
 # simulator PIN 1234. TSRA_PKCS11_RESILIENCY_DIR, the device's recovery
-# directory, must be set, except with --no-device.
+# directory, must be set.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NO_DEVICE=0
-if [ "${1:-}" = --no-device ]; then
-    NO_DEVICE=1
-    shift
-fi
-MOD="${1:?usage: $0 [--no-device] <module.so>}"
-# A module without a device has no recovery directory to guard.
-[ "$NO_DEVICE" -eq 0 ] || TSRA_PKCS11_RESILIENCY_DIR="${TSRA_PKCS11_RESILIENCY_DIR:-unused}"
+MOD="${1:?usage: $0 <module.so>}"
 NAME=pkcs11_tool
 # shellcheck source=SCRIPTDIR/lib.sh
 source "$HERE/lib.sh"
 MOD="$(module_path "$MOD")"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-
-if [ "$NO_DEVICE" -eq 1 ]; then
-    echo "== the module without a device loads =="
-    pkcs11-tool --module "$MOD" --show-info --list-slots > "$WORK/out" 2>&1 ||
-        { cat "$WORK/out"; fail "pkcs11-tool cannot load the module"; }
-    cat "$WORK/out"
-    grep -q 'token label *: TSRA (no device)' "$WORK/out" || fail "no placeholder token"
-    echo "pkcs11_tool --no-device: OK"
-    exit 0
-fi
 
 export TSRA_PKCS11_PERSIST=1
 export TSRA_PKCS11_STORE_DIR="$WORK/store" # not pre-created: the module creates it

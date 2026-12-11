@@ -78,9 +78,7 @@ for entry in "${HARNESS[@]}"; do
     read -r -a words <<< "$entry"
     name="${words[0]}"
     srcs=("${words[@]:1}")
-    # TSRA_WITH_HSM: the hardware build's configuration rules. No harness links
-    # the device code.
-    gcc -Wall -Wextra -Werror "${SAN[@]}" -DTSRA_WITH_HSM \
+    gcc -Wall -Wextra -Werror "${SAN[@]}" \
         -I"$PLUGIN/include/pkcs11-v3.1" -I"$PLUGIN/src" -I"$OUT/sdk" \
         "$HERE/$name.c" "${srcs[@]/#/$PLUGIN/src/}" \
         -o "$OUT/$name" -lpthread

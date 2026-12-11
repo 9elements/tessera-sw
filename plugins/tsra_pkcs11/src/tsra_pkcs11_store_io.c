@@ -4,9 +4,8 @@
 /*
  * _DEFAULT_SOURCE exposes flock(2), lstat(2), fsync(2) and the O_NOFOLLOW /
  * O_DIRECTORY / O_CLOEXEC open flags on glibc; it must precede every include.
- * The provider gets these from its CMake build, but this file also compiles in
- * the bare no-device smoke build (a plain gcc over the sources, no -lcrypto), so
- * the request is stated here.
+ * The provider gets these from its CMake build, but the unit harnesses compile
+ * this file with a plain gcc, so the request is stated here.
  */
 #define _DEFAULT_SOURCE
 

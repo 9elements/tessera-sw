@@ -509,7 +509,7 @@ the spec requires). Implemented so far:
   `CKF_OS_LOCKING_OK` and returns `CKR_CANT_LOCK` without it. PKCS#11 lets a
   fork-safe library keep inherited sessions usable, and a library lock with
   the application's mutexes.
-- **A device build needs its resiliency directory at `C_Initialize`.**
+- **The module needs its resiliency directory at `C_Initialize`.**
   Recovery after a reset is always on, so `C_Initialize` creates the
   resiliency directory and returns `CKR_GENERAL_ERROR` when it cannot create
   or use it, as for any other bad setting, also in an application that never
@@ -756,9 +756,6 @@ cargo build -p tsra_pkcs11
 # exports TSRA_DDI_ARGS, provisioning inputs for this simulator and its own
 # recovery directory, never shared with another device:
 eval "$(plugins/tsra_pkcs11/tests/start_sock_server.sh target)"
-
-# Standalone (no device linked) framework smoke build:
-gcc -shared -fPIC -Iinclude/pkcs11-v3.1 src/*.c -o tsra_pkcs11.so -lpthread
 ```
 
 `build.rs` drives CMake, which imports `tsra_api_native` via Corrosion and
@@ -784,7 +781,7 @@ environment, which wins over the file key by key. The file has one
 | `persist` | `TSRA_PKCS11_PERSIST` | `0` | `1` keeps token objects in files under `store_dir`; `0` keeps them in memory until the process ends. |
 | `store_dir` | `TSRA_PKCS11_STORE_DIR` | `/var/lib/tsra/pkcs11` | The file store, one subdirectory per slot. |
 | `obk_path` | `TSRA_PKCS11_OBK_PATH` | none | The 48-byte owner backup key file. Every `C_Login` reads it; only a login that provisions the partition hands it to the device. The OpenSSL provider's `tsra-obk-path` file fits. |
-| `resiliency_dir` | `TSRA_PKCS11_RESILIENCY_DIR` | `/var/lib/tsra/resiliency` | The partition's recovery material, which `C_Login` and the SDK use to restore it after a reset; slot N > 0 uses `slot-<N>` inside it. The OpenSSL provider's default resiliency directory. In a device build `C_Initialize` creates it and fails with `CKR_GENERAL_ERROR` when it cannot create or use it, also in an application that never logs in or keeps its objects in memory. |
+| `resiliency_dir` | `TSRA_PKCS11_RESILIENCY_DIR` | `/var/lib/tsra/resiliency` | The partition's recovery material, which `C_Login` and the SDK use to restore it after a reset; slot N > 0 uses `slot-<N>` inside it. The OpenSSL provider's default resiliency directory. `C_Initialize` creates it and fails with `CKR_GENERAL_ERROR` when it cannot create or use it, also in an application that never logs in or keeps its objects in memory. |
 | `debug` | `TSRA_PKCS11_DEBUG` | `0` | `1` traces to stderr. |
 
 Credentials are never read from the file, only from the environment, as 32
@@ -795,7 +792,7 @@ hex characters (16 bytes) each:
   PIN zero-padded). With it the token reports
   `CKF_PROTECTED_AUTHENTICATION_PATH`, and a `C_Login` without a PIN uses it.
 
-No build has a built-in partition ID or owner backup key. Hardware and simulator
+The module has no built-in partition ID or owner backup key. Hardware and simulator
 connections both need explicit configuration in every process: without `TSRA_PKCS11_ID`
 or `obk_path`, `C_Initialize` returns `CKR_GENERAL_ERROR` with a debug line.
 `C_Initialize` only takes the key file's name; the key is in memory only
@@ -819,7 +816,7 @@ owns with mode 0700, so `C_Initialize` fails.
 
 ### Resiliency directory
 
-Recovery after a reset is always on in a device build. `C_Initialize`
+Recovery after a reset is always on. `C_Initialize`
 creates the resiliency directory the same way as the store directory and
 returns `CKR_GENERAL_ERROR` when it is unusable (a symbolic link, another
 owner, group or other access, no parent), and also when it is the store
@@ -1127,7 +1124,6 @@ whatever the layer of its checks); local means in `tests/run_validation.sh`.
 | GnuTLS, NSS, p11-kit | interop | Keys, certificates and a TLS 1.3 handshake with GnuTLS; the keys NSS asks for and its refused imports; the module registered through p11-kit | `tests/interop/consumers.sh` | container | `tests/CONFORMANCE.md` |
 | Import tool | interop | Host keys of every kind imported and used on the token, checked on the host, and the tool's refusals | `tests/import_tool_test.sh` | PR, local | `tests/CONFORMANCE.md` |
 | pkcs11-tool | interop | The pkcs11-tool commands this README gives behave as Deviations from PKCS#11 says | `tests/pkcs11_tool.sh` | PR, local | its header |
-| Standalone build | build | The module builds and loads without a device | `tests/run_validation.sh` | local | Build |
 | Hardware | hardware | What only a device can show, with the result expected | `tests/HARDWARE.md` | by hand | `tests/HARDWARE.md` |
 
 `tests/run_validation.sh` runs the local checks in one go; it builds the

@@ -6,7 +6,7 @@
  * tsra_pkcs11_config_parse on text, and tsra_pkcs11_config_load on files with
  * setenv. No device, no libcrypto:
  *
- *   gcc -DTSRA_WITH_HSM -I ../include/pkcs11-v3.1 -I ../src config_file_test.c \
+ *   gcc -I ../include/pkcs11-v3.1 -I ../src config_file_test.c \
  *       ../src/tsra_pkcs11_config.c ../src/tsra_pkcs11_store_io.c \
  *       -o config_file_test && ./config_file_test
  *
@@ -15,9 +15,9 @@
  * values, the "file:" prefix, relative paths and ".." failing closed (the
  * resiliency directory's included), a NUL
  * byte, the line number in the reason, a missing file, the environment winning
- * over the file, and the sample file next to the README. Built like a hardware
- * build, so every file a load accepts names an obk_path and main sets the
- * partition ID.
+ * over the file, and the sample file next to the README. Every file a load
+ * accepts names an obk_path, and main sets the partition ID, as every load
+ * needs both.
  */
 
 #define _DEFAULT_SOURCE

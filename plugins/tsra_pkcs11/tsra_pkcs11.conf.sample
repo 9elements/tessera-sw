@@ -10,8 +10,8 @@
 #
 # Credentials are never read from this file. Set them in the environment, 32
 # hex characters (16 bytes) each:
-#   TSRA_PKCS11_ID   the partition ID. A hardware build does not initialise
-#                    without it.
+#   TSRA_PKCS11_ID   the partition ID. The module does not initialise without
+#                    it.
 #   TSRA_PKCS11_PIN  a default PIN, for a login without a PIN. Unset, an empty
 #                    PIN is refused.
 
@@ -24,8 +24,8 @@ persist = 1
 # access. TSRA_PKCS11_STORE_DIR
 store_dir = /var/lib/tsra/pkcs11
 
-# The 48-byte owner backup key file. A hardware build does not initialise
-# without it. Every login reads it; only the first login after power-on hands
+# The 48-byte owner backup key file. The module does not initialise without
+# it. Every login reads it; only the first login after power-on hands
 # it to the device, when it provisions the partition. The OpenSSL provider
 # reads the same file (tsra-obk-path).
 # TSRA_PKCS11_OBK_PATH

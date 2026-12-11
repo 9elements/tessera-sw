@@ -301,7 +301,6 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
     {
         TSRA_PKCS11_LOG("C_Initialize: configuration refused: %s", cfg.error);
     }
-#ifdef TSRA_WITH_HSM
     /* Recovery after a reset is always on and needs the directory, so an
      * unusable one fails here rather than at the first reset. */
     else if (tsra_pkcs11_store_dir_ensure(cfg.resiliency_dir) != CKR_OK)
@@ -313,7 +312,6 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
         );
         rv = CKR_GENERAL_ERROR;
     }
-#endif
     else if (cfg.store_persist)
     {
         rv = tsra_pkcs11_objstore_file_create(&g_tsra_pkcs11.store, &cfg, &STORE_CIPHER);
