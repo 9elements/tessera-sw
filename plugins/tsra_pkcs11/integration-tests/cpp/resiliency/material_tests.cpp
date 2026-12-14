@@ -197,6 +197,27 @@ TEST_F(resiliency_material, missing_masked_owner_backup_key_is_function_failed)
     EXPECT_EQ(kOk, login_of(dev)) << "with the file back the login works again";
 }
 
+TEST_F(resiliency_material, missing_backup_masking_key_beside_the_masked_one_is_function_failed)
+{
+    NEEDS_PRIVATE_DEVICE();
+    PrivateDevice dev;
+    ASSERT_TRUE(dev.ok()) << "could not start " << PrivateSimulator::server_bin();
+    const std::string &dir = dev.resiliency_dir();
+    ASSERT_EQ(kOk, login_of(dev)) << "provisions the partition";
+
+    // The SDK stores tsra_bmk before the module stores mobk.bin, so one
+    // missing beside it was lost; read as none, the device would make a new
+    // masking key at the next provisioning.
+    std::vector<unsigned char> bmk = read_file(dir, TSRA_PKCS11_RES_BMK);
+    ASSERT_FALSE(bmk.empty());
+    ASSERT_TRUE(std::filesystem::remove(dir + "/" + TSRA_PKCS11_RES_BMK));
+    EXPECT_EQ(kFunctionFailed, login_of(dev)) << "a lost backup masking key is not \"none yet\"";
+    EXPECT_TRUE(read_file(dir, TSRA_PKCS11_RES_BMK).empty()) << "the refused login wrote none";
+
+    ASSERT_TRUE(write_file(dir, TSRA_PKCS11_RES_BMK, bmk));
+    EXPECT_EQ(kOk, login_of(dev)) << "with the file back the login works again";
+}
+
 TEST_F(resiliency_material, one_endorsement_key_file_is_function_failed)
 {
     NEEDS_PRIVATE_DEVICE();

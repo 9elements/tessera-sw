@@ -659,8 +659,9 @@ in all. The call then returns `CKR_USER_NOT_LOGGED_IN` when its device
 session could not be renegotiated (-29), as a key operation does, and
 `CKR_DEVICE_ERROR` for the other device failures a reset leaves. Either way
 the session and the login stay. When the restore failed before it reached
-the device (the resiliency directory unreadable), a later call restores the
-partition; when it provisioned the partition but could not store the new
+the device (the resiliency directory unreadable, or `tsra_bmk` missing
+beside `mobk.bin`), a later call restores the partition once the material
+is back; when it provisioned the partition but could not store the new
 backup masking key, only `C_Logout` and `C_Login` bring the process's keys
 back. A key whose masked blob no longer unmasks, because the partition was
 provisioned with other material, is `CKR_KEY_HANDLE_INVALID`. A device
@@ -854,8 +855,13 @@ when no process uses the directory.
 
 `C_Login` returns `CKR_FUNCTION_FAILED` with a debug line when the
 partition is provisioned or reset but `mobk.bin` is missing, so it could not
-be restored; when only one endorsement key file is there, or the two are not
-one P-384 key pair; and when a file cannot be read or written. The one
+be restored; when `mobk.bin` is there but `tsra_bmk` is not; when only one
+endorsement key file is there, or the two are not one P-384 key pair; and
+when a file cannot be read or written. The SDK stores `tsra_bmk` during the
+first provisioning, before the module stores `mobk.bin`, so a missing one
+beside it was lost: read as none, it would let the device make a new
+masking key, and no stored key would unmask again. A restore after a reset
+fails the same way (see Resets, migration and recovery). The one
 exception is a public endorsement key file alone while `mobk.bin` is missing
 too, which only a first login that died between the two files leaves: the
 next login on a partition that is not provisioned removes it and creates a
@@ -880,7 +886,9 @@ file, and point its `tsra-mobk-path`, `tsra-pota-private-key-path` and
 provider has no slot subdirectories). The module uses the base names of the
 provider's defaults, but the provider reads these files from the paths it is
 given, by default in its working directory, not from this directory. These
-files are all the two share. The provider would use the SDK's files and
+files are all the two share. The module provisions the partition: with its
+resiliency off, the provider stores no `tsra_bmk`, so on a partition it
+provisioned, with its `mobk.bin` here, `C_Login` fails as above. The provider would use the SDK's files and
 `.lock` here only with its own resiliency enabled on this directory (the
 directory is its default), which the warning below rules out.
 

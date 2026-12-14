@@ -315,6 +315,41 @@ static void test_vanished_dir(const char *root)
     rmdir(other);
 }
 
+/* Once the masked owner backup key is stored, a missing backup masking key
+ * is lost: NOT_FOUND would let the device make a new masking key. */
+static void test_lost_bmk(const char *root)
+{
+    printf("== a lost backup masking key ==\n");
+    char dir[TSRA_PKCS11_PATH_LEN];
+    snprintf(dir, sizeof(dir), "%s/lost", root);
+    tsra_pkcs11_res_t r = { .lock_fd = -1 };
+    struct tsra_buffer v = { NULL, 0 };
+    CHECK(
+        (tsra_pkcs11_res_dir(&r, dir, 0) == CKR_OK) &&
+            (g_cfg.storage_ops.read(&r, TSRA_PKCS11_RES_BMK, &v) == TSRA_STATUS_NOT_FOUND),
+        "before the first provisioning -> NOT_FOUND (the positive control)"
+    );
+    unsigned char mobk[P11_TEST_MOBK_LEN];
+    memset(mobk, P11_TEST_MOBK_FILL, sizeof(mobk));
+    CHECK(
+        (tsra_pkcs11_res_mobk_write(&r, mobk, sizeof(mobk)) == CKR_OK) &&
+            (g_cfg.storage_ops.read(&r, TSRA_PKCS11_RES_BMK, &v) == TSRA_STATUS_INTERNAL_ERROR),
+        "with the masked owner backup key stored -> INTERNAL_ERROR, never NOT_FOUND"
+    );
+    CHECK(
+        (g_cfg.storage_ops.read(&r, "tsra_muk", &v) == TSRA_STATUS_NOT_FOUND) &&
+            (g_cfg.storage_ops.read(&r, "tsra_epoch", &v) == TSRA_STATUS_NOT_FOUND),
+        "the masked unwrapping key and the epoch may still be missing"
+    );
+    char path[TSRA_PKCS11_PATH_LEN + P11_TEST_NAME_ROOM];
+    snprintf(path, sizeof(path), "%s/%s", dir, TSRA_PKCS11_RES_MOBK);
+    CHECK(
+        (unlink(path) == 0) && (mkdir(path, 0700) == 0) &&
+            (g_cfg.storage_ops.read(&r, TSRA_PKCS11_RES_BMK, &v) == TSRA_STATUS_INTERNAL_ERROR),
+        "a masked owner backup key that cannot be read counts as stored"
+    );
+}
+
 static void test_lock(const char *dir)
 {
     printf("== lock ==\n");
@@ -500,6 +535,7 @@ int main(void)
     }
     test_storage(dir);
     test_vanished_dir(root);
+    test_lost_bmk(root);
     test_lock(dir);
     test_mobk(dir);
     test_null_context();

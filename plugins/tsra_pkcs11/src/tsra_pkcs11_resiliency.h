@@ -34,6 +34,10 @@ extern "C"
 #define TSRA_PKCS11_RES_POTA_PRIV "pota_private_key.der"
 #define TSRA_PKCS11_RES_POTA_PUB "pota_public_key.der"
 
+/* The SDK's name for the backup masking key (TSRA_STORAGE_BMK in
+ * api/lib/src/resiliency.rs). */
+#define TSRA_PKCS11_RES_BMK "tsra_bmk"
+
 /*
  * The callback context of one slot, which lives as long as the slot's
  * partition handle. Every SDK call of the module runs under the module lock,

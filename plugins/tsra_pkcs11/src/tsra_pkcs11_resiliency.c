@@ -162,6 +162,19 @@ static tsra_status copy_out(const unsigned char *data, size_t len, struct tsra_b
     return TSRA_STATUS_SUCCESS;
 }
 
+/* Whether the masked owner backup key is stored. One that cannot be read
+ * counts as stored, so the caller fails closed. */
+static bool mobk_stored(const tsra_pkcs11_res_t *r)
+{
+    unsigned char *mobk = NULL;
+    size_t len = 0;
+    CK_RV rv = tsra_pkcs11_store_read(r->dir, TSRA_PKCS11_RES_MOBK, &mobk, &len);
+    bool stored = (rv != CKR_OK) || (mobk != NULL);
+    tsra_pkcs11_wipe(mobk, len);
+    free(mobk);
+    return stored;
+}
+
 static tsra_status res_read(void *ctx, const char *key, struct tsra_buffer *value)
 {
     tsra_pkcs11_res_t *r = (tsra_pkcs11_res_t *)ctx;
@@ -178,6 +191,13 @@ static tsra_status res_read(void *ctx, const char *key, struct tsra_buffer *valu
      * otherwise read as no backup masking key, as above. */
     struct stat sb;
     if ((st == TSRA_STATUS_NOT_FOUND) && ((lstat(r->dir, &sb) != 0) || !S_ISDIR(sb.st_mode)))
+    {
+        st = TSRA_STATUS_INTERNAL_ERROR;
+    }
+    /* The SDK stores the backup masking key inside tsra_part_init, and the
+     * first login stores the masked owner backup key only after it: with the
+     * latter there, a missing backup masking key is lost, not "none yet". */
+    if ((st == TSRA_STATUS_NOT_FOUND) && (strcmp(key, TSRA_PKCS11_RES_BMK) == 0) && mobk_stored(r))
     {
         st = TSRA_STATUS_INTERNAL_ERROR;
     }

@@ -95,15 +95,17 @@ and where it runs.
 ### R-f A recovery that cannot read its material
 
 - Trigger: a reset while the stored backup masking key `tsra_bmk` is a
-  directory, or while the resiliency directory has mode 0.
+  directory or missing beside `mobk.bin`, or while the resiliency directory
+  has mode 0.
 - Expect: the restore fails before it sends anything to the device. After
   the SDK's retries the key operation returns `CKR_USER_NOT_LOGGED_IN`, and
   the session and the login stay. Once the material is readable again, the
   next call restores the partition and the key gives its ciphertext of
   before. A resiliency directory that was removed or replaced by a symbolic
   link fails the restore the same way and never reads as a missing backup
-  masking key; the unit harness `tests/resiliency_test.c` shows the read,
-  and `tests/build_units.sh` runs it, not the report.
+  masking key, which would let the device make a new masking key; the unit
+  harness `tests/resiliency_test.c` shows the read, and
+  `tests/build_units.sh` runs it, not the report.
 - Cases:
   `reset.a_failed_key_recovery_is_user_not_logged_in_and_the_login_stays`,
   `store_fault.an_inaccessible_resiliency_dir_fails_recovery_until_access_returns`
@@ -127,9 +129,10 @@ and where it runs.
 ### R-h Recovery material missing or wrong
 
 - Trigger: `mobk.bin` removed after a reset and on a provisioned partition;
-  every file of the resiliency directory moved aside after a reset; one
-  endorsement key file removed; a public file of another key, and a pair on
-  P-256; a public endorsement file alone before the first login.
+  `tsra_bmk` removed beside it on a provisioned partition; every file of the
+  resiliency directory moved aside after a reset; one endorsement key file
+  removed; a public file of another key, and a pair on P-256; a public
+  endorsement file alone before the first login.
 - Expect: `C_Login` returns `CKR_FUNCTION_FAILED`, creates no file in place
   of a missing one (no endorsement key in an emptied directory either), and
   logs in again once the files are back. A public file alone before the
@@ -138,6 +141,7 @@ and where it runs.
   `reset.a_login_after_a_reset_without_the_masked_key_is_function_failed`,
   `reset.a_login_after_a_reset_with_an_emptied_dir_is_function_failed_and_leaves_no_key`,
   `resiliency_material.missing_masked_owner_backup_key_is_function_failed`,
+  `resiliency_material.missing_backup_masking_key_beside_the_masked_one_is_function_failed`,
   `resiliency_material.one_endorsement_key_file_is_function_failed`,
   `resiliency_material.mismatched_endorsement_key_files_are_function_failed`,
   `resiliency_material.a_public_endorsement_file_alone_is_replaced_at_the_first_login`.

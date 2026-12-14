@@ -544,28 +544,42 @@ TEST_F(reset_child, a_failed_key_recovery_is_user_not_logged_in_and_the_login_st
 
     // The SDK reads the stored backup masking key before it sends anything to
     // the device, so a directory in its place fails every restore and clears
-    // nothing.
+    // nothing. A missing one fails the same way, since the masked owner backup
+    // key is stored: read as "none yet", it would let the device make a new
+    // masking key, and no stored key would unmask again.
     const std::string dir = std::getenv("TSRA_PKCS11_RESILIENCY_DIR");
     const std::string bmk = dir + "/tsra_bmk";
-    ASSERT_EQ(0, std::rename(bmk.c_str(), (bmk + ".saved").c_str()));
-    ASSERT_EQ(0, mkdir(bmk.c_str(), 0700));
-    ASSERT_NO_FATAL_FAILURE(reset_partition());
-    auto start = std::chrono::steady_clock::now();
-    CK_BYTE iv[kAesBlock] = { 0 };
-    CK_MECHANISM cbc = { CKM_AES_CBC, iv, sizeof(iv) };
-    std::vector<CK_BYTE> c;
-    EXPECT_CKR(CKR_USER_NOT_LOGGED_IN, crypt_oneshot(s_, true, &cbc, key, pattern(kAesBlock), c))
-        << "the SDK could not renegotiate the device session (-29)";
-    EXPECT_GE(std::chrono::steady_clock::now() - start, kRetriesAtLeast)
-        << "after the SDK's retries";
-    CK_SESSION_INFO info{};
-    ASSERT_CKR_OK(p11()->C_GetSessionInfo(s_, &info));
-    EXPECT_EQ(static_cast<CK_STATE>(CKS_RW_USER_FUNCTIONS), info.state)
-        << "the session and the login stay";
+    for (bool as_dir : { true, false })
+    {
+        SCOPED_TRACE(as_dir ? "a directory in its place" : "the backup masking key missing");
+        ASSERT_EQ(0, std::rename(bmk.c_str(), (bmk + ".saved").c_str()));
+        if (as_dir)
+        {
+            ASSERT_EQ(0, mkdir(bmk.c_str(), 0700));
+        }
+        ASSERT_NO_FATAL_FAILURE(reset_partition());
+        auto start = std::chrono::steady_clock::now();
+        CK_BYTE iv[kAesBlock] = { 0 };
+        CK_MECHANISM cbc = { CKM_AES_CBC, iv, sizeof(iv) };
+        std::vector<CK_BYTE> c;
+        EXPECT_CKR(
+            CKR_USER_NOT_LOGGED_IN,
+            crypt_oneshot(s_, true, &cbc, key, pattern(kAesBlock), c)
+        ) << "the SDK could not renegotiate the device session (-29)";
+        EXPECT_GE(std::chrono::steady_clock::now() - start, kRetriesAtLeast)
+            << "after the SDK's retries";
+        CK_SESSION_INFO info{};
+        ASSERT_CKR_OK(p11()->C_GetSessionInfo(s_, &info));
+        EXPECT_EQ(static_cast<CK_STATE>(CKS_RW_USER_FUNCTIONS), info.state)
+            << "the session and the login stay";
 
-    ASSERT_EQ(0, rmdir(bmk.c_str()));
-    ASSERT_EQ(0, std::rename((bmk + ".saved").c_str(), bmk.c_str()));
-    ASSERT_NO_FATAL_FAILURE(k.check("the material came back")) << "the caller retries";
+        if (as_dir)
+        {
+            ASSERT_EQ(0, rmdir(bmk.c_str()));
+        }
+        ASSERT_EQ(0, std::rename((bmk + ".saved").c_str(), bmk.c_str()));
+        ASSERT_NO_FATAL_FAILURE(k.check("the material came back")) << "the caller retries";
+    }
 }
 
 TEST_F(reset, every_key_family_gives_c0_again_after_a_reset)
