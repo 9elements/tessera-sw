@@ -556,6 +556,10 @@ static CK_RV init_partition(
         struct tsra_resiliency_config res;
         tsra_pkcs11_res_config(r, &POTA_OPS, &res);
         *st = tsra_part_init(dev, creds, NULL, NULL, &obk_cfg, &pota, &res);
+        if (*st == TSRA_OK)
+        {
+            r->registered = true; /* see res_read in tsra_pkcs11_resiliency.c */
+        }
     }
     free(pid);
     OPENSSL_free(spki);

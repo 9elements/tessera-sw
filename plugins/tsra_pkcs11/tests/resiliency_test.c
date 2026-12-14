@@ -348,6 +348,17 @@ static void test_lost_bmk(const char *root)
             (g_cfg.storage_ops.read(&r, TSRA_PKCS11_RES_BMK, &v) == TSRA_STATUS_INTERNAL_ERROR),
         "a masked owner backup key that cannot be read counts as stored"
     );
+
+    /* The SDK restores with the masked owner backup key it keeps in memory,
+     * so after a provisioning or registration mobk.bin may be gone too. */
+    char after[TSRA_PKCS11_PATH_LEN];
+    snprintf(after, sizeof(after), "%s/registered", root);
+    tsra_pkcs11_res_t reg = { .lock_fd = -1, .registered = true };
+    CHECK(
+        (tsra_pkcs11_res_dir(&reg, after, 0) == CKR_OK) &&
+            (g_cfg.storage_ops.read(&reg, TSRA_PKCS11_RES_BMK, &v) == TSRA_STATUS_INTERNAL_ERROR),
+        "after a tsra_part_init on the context -> INTERNAL_ERROR without mobk.bin too"
+    );
 }
 
 static void test_lock(const char *dir)

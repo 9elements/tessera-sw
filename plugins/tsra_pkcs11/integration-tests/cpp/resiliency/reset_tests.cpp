@@ -544,18 +544,32 @@ TEST_F(reset_child, a_failed_key_recovery_is_user_not_logged_in_and_the_login_st
 
     // The SDK reads the stored backup masking key before it sends anything to
     // the device, so a directory in its place fails every restore and clears
-    // nothing. A missing one fails the same way, since the masked owner backup
-    // key is stored: read as "none yet", it would let the device make a new
-    // masking key, and no stored key would unmask again.
+    // nothing. A missing one fails the same way, also with mobk.bin gone (the
+    // SDK keeps the masked owner backup key in memory): read as "none yet",
+    // it would let the device make a new masking key, and no stored key
+    // would unmask again.
     const std::string dir = std::getenv("TSRA_PKCS11_RESILIENCY_DIR");
     const std::string bmk = dir + "/tsra_bmk";
-    for (bool as_dir : { true, false })
+    const std::string mobk = dir + "/" + TSRA_PKCS11_RES_MOBK;
+    struct Damage
     {
-        SCOPED_TRACE(as_dir ? "a directory in its place" : "the backup masking key missing");
+        const char *what;
+        bool as_dir;
+        bool with_mobk;
+    };
+    for (const Damage &d : { Damage{ "a directory in its place", true, false },
+                             Damage{ "the backup masking key missing", false, false },
+                             Damage{ "both masked keys missing", false, true } })
+    {
+        SCOPED_TRACE(d.what);
         ASSERT_EQ(0, std::rename(bmk.c_str(), (bmk + ".saved").c_str()));
-        if (as_dir)
+        if (d.as_dir)
         {
             ASSERT_EQ(0, mkdir(bmk.c_str(), 0700));
+        }
+        if (d.with_mobk)
+        {
+            ASSERT_EQ(0, std::rename(mobk.c_str(), (mobk + ".saved").c_str()));
         }
         ASSERT_NO_FATAL_FAILURE(reset_partition());
         auto start = std::chrono::steady_clock::now();
@@ -573,11 +587,15 @@ TEST_F(reset_child, a_failed_key_recovery_is_user_not_logged_in_and_the_login_st
         EXPECT_EQ(static_cast<CK_STATE>(CKS_RW_USER_FUNCTIONS), info.state)
             << "the session and the login stay";
 
-        if (as_dir)
+        if (d.as_dir)
         {
             ASSERT_EQ(0, rmdir(bmk.c_str()));
         }
         ASSERT_EQ(0, std::rename((bmk + ".saved").c_str(), bmk.c_str()));
+        if (d.with_mobk)
+        {
+            ASSERT_EQ(0, std::rename((mobk + ".saved").c_str(), mobk.c_str()));
+        }
         ASSERT_NO_FATAL_FAILURE(k.check("the material came back")) << "the caller retries";
     }
 }

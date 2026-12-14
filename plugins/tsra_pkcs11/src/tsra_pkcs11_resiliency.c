@@ -195,9 +195,12 @@ static tsra_status res_read(void *ctx, const char *key, struct tsra_buffer *valu
         st = TSRA_STATUS_INTERNAL_ERROR;
     }
     /* The SDK stores the backup masking key inside tsra_part_init, and the
-     * first login stores the masked owner backup key only after it: with the
-     * latter there, a missing backup masking key is lost, not "none yet". */
-    if ((st == TSRA_STATUS_NOT_FOUND) && (strcmp(key, TSRA_PKCS11_RES_BMK) == 0) && mobk_stored(r))
+     * first login stores the masked owner backup key only after it: once
+     * either is done, a missing backup masking key is lost, not "none yet".
+     * The flag counts even with mobk.bin gone: a restore uses the masked
+     * owner backup key the SDK keeps in memory. */
+    if ((st == TSRA_STATUS_NOT_FOUND) && (strcmp(key, TSRA_PKCS11_RES_BMK) == 0) &&
+        (r->registered || mobk_stored(r)))
     {
         st = TSRA_STATUS_INTERNAL_ERROR;
     }

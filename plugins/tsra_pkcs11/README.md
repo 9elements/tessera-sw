@@ -659,9 +659,9 @@ in all. The call then returns `CKR_USER_NOT_LOGGED_IN` when its device
 session could not be renegotiated (-29), as a key operation does, and
 `CKR_DEVICE_ERROR` for the other device failures a reset leaves. Either way
 the session and the login stay. When the restore failed before it reached
-the device (the resiliency directory unreadable, or `tsra_bmk` missing
-beside `mobk.bin`), a later call restores the partition once the material
-is back; when it provisioned the partition but could not store the new
+the device (the resiliency directory unreadable, or `tsra_bmk` missing,
+with or without `mobk.bin`), a later call restores the partition once the
+material is back; when it provisioned the partition but could not store the new
 backup masking key, only `C_Logout` and `C_Login` bring the process's keys
 back. A key whose masked blob no longer unmasks, because the partition was
 provisioned with other material, is `CKR_KEY_HANDLE_INVALID`. A device

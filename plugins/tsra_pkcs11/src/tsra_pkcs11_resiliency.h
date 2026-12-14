@@ -49,6 +49,7 @@ typedef struct
     char dir[TSRA_PKCS11_PATH_LEN]; /* this slot's resiliency directory */
     int lock_fd;                    /* the flock's descriptor while held, else -1 */
     bool sequence;                  /* C_Login holds the flock across its device calls */
+    bool registered;                /* tsra_part_init succeeded here: tsra_bmk is stored */
 } tsra_pkcs11_res_t;
 
 struct tsra_resiliency_config;

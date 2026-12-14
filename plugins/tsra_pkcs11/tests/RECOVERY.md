@@ -95,8 +95,8 @@ and where it runs.
 ### R-f A recovery that cannot read its material
 
 - Trigger: a reset while the stored backup masking key `tsra_bmk` is a
-  directory or missing beside `mobk.bin`, or while the resiliency directory
-  has mode 0.
+  directory or missing (alone, or with `mobk.bin`, which the SDK keeps in
+  memory), or while the resiliency directory has mode 0.
 - Expect: the restore fails before it sends anything to the device. After
   the SDK's retries the key operation returns `CKR_USER_NOT_LOGGED_IN`, and
   the session and the login stay. Once the material is readable again, the
