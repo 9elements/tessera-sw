@@ -297,6 +297,7 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
     CK_RV rv = tsra_pkcs11_config_load(&cfg);
     log_enabled = cfg.debug;
     g_tsra_pkcs11.default_pin = cfg.default_pin_set;
+    memcpy(g_tsra_pkcs11.resiliency_dir, cfg.resiliency_dir, sizeof(g_tsra_pkcs11.resiliency_dir));
     if (rv != CKR_OK)
     {
         TSRA_PKCS11_LOG("C_Initialize: configuration refused: %s", cfg.error);

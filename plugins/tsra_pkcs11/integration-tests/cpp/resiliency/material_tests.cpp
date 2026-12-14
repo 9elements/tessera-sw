@@ -114,6 +114,34 @@ TEST_F(resiliency_material_child, logs_in_and_encrypts)
     SubprocessModule::report("c", c);
 }
 
+TEST_F(resiliency_material_child, logs_in_after_the_settings_moved)
+{
+    SUBPROCESS_ONLY();
+    // After C_Initialize, the resiliency setting moves into the active
+    // store's slot directory and the store setting moves away, so a check of
+    // the new settings alone finds no overlap; both would flock one .lock.
+    const char *store = std::getenv("TSRA_PKCS11_STORE_DIR");
+    ASSERT_NE(nullptr, store);
+    const std::string slot0 = std::string(store) + "/slot-0";
+    ASSERT_EQ(0, setenv("TSRA_PKCS11_STORE_DIR", (std::string(store) + "-moved").c_str(), 1));
+    ASSERT_EQ(0, setenv("TSRA_PKCS11_RESILIENCY_DIR", slot0.c_str(), 1));
+    SubprocessModule::report("login", std::to_string(login_user(s_)));
+    bool in_store = std::filesystem::exists(slot0 + "/" + TSRA_PKCS11_RES_MOBK);
+    SubprocessModule::report("in_store", in_store ? "1" : "0");
+}
+
+TEST_F(resiliency_material, the_login_keeps_the_directory_c_initialize_checked)
+{
+    NEEDS_PRIVATE_DEVICE();
+    PrivateDevice dev;
+    ASSERT_TRUE(dev.ok()) << "could not start " << PrivateSimulator::server_bin();
+    SubprocessModule::Result r =
+        dev.run("resiliency_material_child.logs_in_after_the_settings_moved");
+    EXPECT_EQ(kOk, r.values["login"]);
+    expect_owner_only_file(dev.resiliency_dir(), TSRA_PKCS11_RES_MOBK, P11_OBK_LEN);
+    EXPECT_EQ("0", r.values["in_store"]) << "nothing went into the store's slot directory";
+}
+
 TEST_F(resiliency_material, first_login_writes_the_masked_owner_backup_key_and_the_endorsement_key)
 {
     NEEDS_PRIVATE_DEVICE();

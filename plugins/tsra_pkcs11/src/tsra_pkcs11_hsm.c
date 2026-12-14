@@ -762,12 +762,14 @@ CK_RV tsra_pkcs11_hsm_login(CK_SLOT_ID slot, const CK_BYTE *pin, uint32_t *out_s
         TSRA_PKCS11_LOG("C_Login: owner backup key %s is not a regular 48-byte file", cfg.obk_path);
         goto cleanup;
     }
-    if ((tsra_pkcs11_res_dir(r, cfg.resiliency_dir, slot) != CKR_OK) ||
+    /* The directory C_Initialize checked, not the one configured now: the file
+     * store keeps the store directory of C_Initialize too. */
+    if ((tsra_pkcs11_res_dir(r, g_tsra_pkcs11.resiliency_dir, slot) != CKR_OK) ||
         (tsra_pkcs11_res_sequence_begin(r) != CKR_OK))
     {
         TSRA_PKCS11_LOG(
             "C_Login: resiliency dir %s (slot %lu) or its lock file unusable",
-            cfg.resiliency_dir,
+            g_tsra_pkcs11.resiliency_dir,
             (unsigned long)slot
         );
         rv = CKR_FUNCTION_FAILED;

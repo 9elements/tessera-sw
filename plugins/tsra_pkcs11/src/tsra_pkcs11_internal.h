@@ -159,6 +159,9 @@ typedef struct
     _Atomic bool initialized;
     pthread_mutex_t lock; /* one coarse module lock; held across store calls */
     bool default_pin;     /* a default PIN is configured: CKF_PROTECTED_AUTHENTICATION_PATH */
+    /* The resiliency directory C_Initialize checked against the store, which
+     * every C_Login uses: one configured later could share the store's lock. */
+    char resiliency_dir[TSRA_PKCS11_PATH_LEN];
 
     tsra_pkcs11_slot_t slots[TSRA_PKCS11_MAX_SLOTS];
     CK_ULONG slot_count;

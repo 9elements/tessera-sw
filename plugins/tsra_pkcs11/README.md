@@ -782,7 +782,7 @@ environment, which wins over the file key by key. The file has one
 | `persist` | `TSRA_PKCS11_PERSIST` | `0` | `1` keeps token objects in files under `store_dir`; `0` keeps them in memory until the process ends. |
 | `store_dir` | `TSRA_PKCS11_STORE_DIR` | `/var/lib/tsra/pkcs11` | The file store, one subdirectory per slot. |
 | `obk_path` | `TSRA_PKCS11_OBK_PATH` | none | The 48-byte owner backup key file. Every `C_Login` reads it; only a login that provisions the partition hands it to the device. The OpenSSL provider's `tsra-obk-path` file fits. |
-| `resiliency_dir` | `TSRA_PKCS11_RESILIENCY_DIR` | `/var/lib/tsra/resiliency` | The partition's recovery material, which `C_Login` and the SDK use to restore it after a reset; slot N > 0 uses `slot-<N>` inside it. The OpenSSL provider's default resiliency directory. `C_Initialize` creates it and fails with `CKR_GENERAL_ERROR` when it cannot create or use it, also in an application that never logs in or keeps its objects in memory. |
+| `resiliency_dir` | `TSRA_PKCS11_RESILIENCY_DIR` | `/var/lib/tsra/resiliency` | The partition's recovery material, which `C_Login` and the SDK use to restore it after a reset; slot N > 0 uses `slot-<N>` inside it. The OpenSSL provider's default resiliency directory. `C_Initialize` creates it and fails with `CKR_GENERAL_ERROR` when it cannot create or use it, also in an application that never logs in or keeps its objects in memory. `C_Login` keeps the directory `C_Initialize` checked; a new setting takes effect at the next `C_Initialize`. |
 | `debug` | `TSRA_PKCS11_DEBUG` | `0` | `1` traces to stderr. |
 
 Credentials are never read from the file, only from the environment, as 32
