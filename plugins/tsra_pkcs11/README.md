@@ -807,8 +807,10 @@ characters, a missing or empty file, and a path that is not absolute,
 contains `..` or is longer than 4095 bytes make `C_Initialize` return
 `CKR_GENERAL_ERROR`. `TSRA_PKCS11_DEBUG=1` prints the reason, with the line
 for the file. Every path, `TSRA_PKCS11_CONF` included, must be absolute and
-may carry a `file:` prefix. The configuration file and the owner backup key
-file must be regular files, not symbolic links.
+may carry a `file:` prefix; the module drops a trailing `/` or `/.` from
+the paths it is given, so a link in the last component is refused however
+it is spelt. The configuration file and the owner backup key file must be
+regular files, not symbolic links.
 
 The module creates a missing store directory with mode 0700 (its parent must
 exist) and refuses an existing one that is not a directory the calling user

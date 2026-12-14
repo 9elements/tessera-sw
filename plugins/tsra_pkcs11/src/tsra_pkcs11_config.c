@@ -222,7 +222,16 @@ static const char *setting_set(tsra_pkcs11_config *cfg, size_t s, const char *va
         /* A truncated path would name another file. */
         return "not absolute, contains \"..\" or too long";
     }
-    memcpy(field, path, strlen(path) + 1);
+    /* Kept without a trailing "/" or "/.": with one, lstat() follows a
+     * symbolic link in the last component, past the directory checks. */
+    size_t len = strlen(path);
+    while (((len > 1) && (path[len - 1] == '/')) ||
+           ((len > 2) && (path[len - 1] == '.') && (path[len - 2] == '/')))
+    {
+        len -= (path[len - 1] == '/') ? 1 : 2;
+    }
+    memcpy(field, path, len);
+    ((char *)field)[len] = '\0';
     return NULL;
 }
 

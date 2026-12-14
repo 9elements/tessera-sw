@@ -103,6 +103,20 @@ static void test_store_dir(void)
             (strcmp(cfg.store_dir, "/srv/p11") == 0),
         "a file: prefix is stripped"
     );
+    static const char *const trailing[] = { "/srv/p11/",
+                                            "/srv/p11/.",
+                                            "/srv/p11//./",
+                                            "/srv/p11/./." };
+    for (size_t i = 0; i < sizeof(trailing) / sizeof(trailing[0]); i++)
+    {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "%s -> /srv/p11", trailing[i]);
+        CHECK(
+            (load_with_dir(trailing[i], &cfg) == CKR_OK) &&
+                (strcmp(cfg.store_dir, "/srv/p11") == 0),
+            msg
+        );
+    }
     CHECK(load_with_dir("", &cfg) == CKR_GENERAL_ERROR, "empty -> CKR_GENERAL_ERROR");
     CHECK(strstr(cfg.error, TSRA_PKCS11_ENV_STORE_DIR) != NULL, "the reason names the variable");
     CHECK(
@@ -158,6 +172,11 @@ static void test_resiliency_dir(void)
         (load_with_dirs("file:/srv/res", NULL, &cfg) == CKR_OK) &&
             (strcmp(cfg.resiliency_dir, "/srv/res") == 0),
         "the variable wins, a file: prefix stripped"
+    );
+    CHECK(
+        (load_with_dirs("/", NULL, &cfg) == CKR_OK) && (strcmp(cfg.resiliency_dir, "/") == 0) &&
+            (load_with_dirs("/.", NULL, &cfg) == CKR_OK) && (strcmp(cfg.resiliency_dir, "/.") == 0),
+        "the root keeps its spelling (a store there would hold the resiliency directory)"
     );
     static const struct
     {
