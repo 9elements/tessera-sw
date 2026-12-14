@@ -821,7 +821,7 @@ owns with mode 0700, so `C_Initialize` fails.
 Recovery after a reset is always on. `C_Initialize`
 creates the resiliency directory the same way as the store directory and
 returns `CKR_GENERAL_ERROR` when it is unusable (a symbolic link, another
-owner, group or other access, no parent), and also when it is the store
+owner, a mode other than 0700, no parent), and also when it is the store
 directory or lies inside it. The store keeps every slot N in
 `<store_dir>/slot-<N>`, the resiliency directory keeps slot 0 in itself and
 slot N > 0 in `slot-<N>`, and each of these directories has a `.lock`: a

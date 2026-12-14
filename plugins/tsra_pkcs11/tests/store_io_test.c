@@ -230,6 +230,25 @@ int main(void)
     CHECK(tsra_pkcs11_store_dir_ensure(store) == CKR_OK, "dir_ensure is idempotent when present");
     struct stat dst;
     CHECK(stat(store, &dst) == 0 && (dst.st_mode & 07777) == 0700, "store dir is 0700");
+    char odd[4160];
+    static const mode_t odd_modes[] = { 0500, 0300, 0600, 0750 };
+    for (size_t i = 0; i < sizeof(odd_modes) / sizeof(odd_modes[0]); i++)
+    {
+        char msg[64];
+        snprintf(odd, sizeof(odd), "%s/mode-%o", root, (unsigned)odd_modes[i]);
+        snprintf(
+            msg,
+            sizeof(msg),
+            "an existing %04o dir -> CKR_FUNCTION_FAILED",
+            (unsigned)odd_modes[i]
+        );
+        /* chmod after mkdir: the umask must not change the mode under test. */
+        CHECK(
+            (mkdir(odd, 0700) == 0) && (chmod(odd, odd_modes[i]) == 0) &&
+                (tsra_pkcs11_store_dir_ensure(odd) == CKR_FUNCTION_FAILED),
+            msg
+        );
+    }
 
     /* path_join rejects traversal / separators, accepts a flat name. */
     char out[4608];

@@ -100,14 +100,17 @@ CK_RV tsra_pkcs11_store_dir_ensure(const char *dir)
     {
         return ckr_from_errno(errno);
     }
-    /* Already present: require a real directory, owned by us, with no group or
-     * other access (defense against a pre-planted world-writable store dir). */
+    /* Already present: require a real directory, owned by us, with mode 0700:
+     * no group or other access (defense against a pre-planted world-writable
+     * store dir), and full owner access, so one the module cannot write fails
+     * here and not at the first write. */
     struct stat st;
     if (lstat(dir, &st) != 0)
     {
         return ckr_from_errno(errno);
     }
-    if (!S_ISDIR(st.st_mode) || st.st_uid != getuid() || (st.st_mode & (S_IRWXG | S_IRWXO)) != 0)
+    if (!S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
+        (st.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) != S_IRWXU)
     {
         return CKR_FUNCTION_FAILED;
     }
