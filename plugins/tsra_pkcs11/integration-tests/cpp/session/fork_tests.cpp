@@ -9,7 +9,11 @@
 /// CKR_CRYPTOKI_NOT_INITIALIZED, and the parent keeps encrypting. The child's
 /// own C_Initialize and C_Login open a partition handle and a device session
 /// of its own, and on the file store the child finds and uses the parent's
-/// token key. A fork after the module is unloaded runs no handler of it.
+/// token key. A fork after the module is unloaded runs no handler of it. A
+/// child forked while the module's first C_Initialize registers the fork
+/// handlers does not register them twice, so its own fork does not hang; the
+/// case forks from inside that registration through glibc's
+/// __register_atfork, as no other thread can be made to fork there.
 /// children_forked_beside_a_busy_thread_start_fresh shows that children
 /// forked while another thread keeps calling into the module start fresh and
 /// leave that thread working; it cannot prove that the prepare handler makes
@@ -352,4 +356,77 @@ TEST(fork_unloaded, fork_after_the_module_is_unloaded_is_harmless)
     EXPECT_EQ("1", child.values["unloaded"])
         << "the module stayed loaded, so the fork proved nothing";
     EXPECT_EQ(0, child.exit_code) << "glibc drops a module's fork handlers when it is unloaded";
+}
+
+namespace
+{
+
+/// Set by fork_restart_child: the module's next fork handler registration
+/// forks once, right after it, as another thread's fork during the module's
+/// first C_Initialize would.
+std::atomic<bool> g_fork_on_register{ false };
+bool g_restart_forked = false;
+/// What the child of that fork returned, "" for success.
+std::string g_restart_child;
+
+/// Whether `fn` lies in the loaded module.
+bool in_module(void (*fn)(void))
+{
+    Dl_info f{};
+    Dl_info m{};
+    return (p11() != nullptr) && (dladdr(reinterpret_cast<void *>(fn), &f) != 0) &&
+           (dladdr(reinterpret_cast<void *>(p11()->C_Initialize), &m) != 0) &&
+           (f.dli_fbase == m.dli_fbase);
+}
+
+} // namespace
+
+/// glibc links its pthread_atfork into each library, and it registers through
+/// this libc function, so the module's registration finds the copy here first.
+extern "C" int __register_atfork(
+    void (*prepare)(void),
+    void (*parent)(void),
+    void (*child)(void),
+    void *dso
+)
+{
+    using register_fn = int (*)(void (*)(void), void (*)(void), void (*)(void), void *);
+    static auto real = reinterpret_cast<register_fn>(dlsym(RTLD_NEXT, "__register_atfork"));
+    int rc = real(prepare, parent, child, dso);
+    if (in_module(prepare) && g_fork_on_register.exchange(false))
+    {
+        g_restart_forked = true;
+        g_restart_child = run_in_child([] {
+            /* The parent is still inside the module's once initializer, so
+             * glibc runs it again for this C_Initialize. */
+            (void)p11()->C_Initialize(nullptr);
+            return run_in_child([] { return std::string(); });
+        });
+    }
+    return rc;
+}
+
+TEST(fork_restart_child, forks_while_c_initialize_registers_the_handlers)
+{
+    SUBPROCESS_ONLY();
+    Pkcs11Module::instance().unload();
+    g_fork_on_register = true;
+    Pkcs11Module::instance().load();
+    SubprocessModule::report("forked", g_restart_forked ? "1" : "0");
+    SubprocessModule::report("child", g_restart_child);
+}
+
+TEST(fork_restart, a_child_forked_while_the_handlers_are_registered_can_fork)
+{
+    SubprocessModule::Result child = SubprocessModule::run(
+        "fork_restart_child.forks_while_c_initialize_registers_the_handlers",
+        {},
+        2 * kHangDeadline
+    );
+    EXPECT_EQ("1", child.values["ran"]) << "the child case did not run";
+    EXPECT_EQ("1", child.values["forked"])
+        << "no fork landed in the module's registration, so the case proved nothing";
+    EXPECT_EQ("", child.values["child"])
+        << "that child registers the handlers once, so its own fork does not hang";
+    EXPECT_EQ(0, child.exit_code);
 }

@@ -214,6 +214,7 @@ static const tsra_pkcs11_store_cipher STORE_CIPHER = {
  */
 static pthread_once_t atfork_once = PTHREAD_ONCE_INIT;
 static int atfork_rc = 0; /* set once by register_atfork; pthread_once orders the read */
+static bool atfork_inherited = false; /* set by the child handler */
 
 static void atfork_prepare(void)
 {
@@ -227,13 +228,20 @@ static void atfork_parent(void)
 
 static void atfork_child(void)
 {
+    atfork_inherited = true;
     g_tsra_pkcs11.initialized = false;
     tsra_pkcs11_unlock();
 }
 
 static void register_atfork(void)
 {
-    atfork_rc = pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
+    /* glibc runs this again in a child forked while another thread ran it. If
+     * the handlers ran in that child, they are registered there already, and a
+     * second set would take the module lock twice in the child's next fork. */
+    if (!atfork_inherited)
+    {
+        atfork_rc = pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
+    }
 }
 
 CK_RV C_Initialize(CK_VOID_PTR pInitArgs)
